@@ -2,7 +2,7 @@
    and a mock of the /api contract (src/worker/api.ts). Not part of the deployed app.
    Run:  node test/ui/serve.mjs   (port 8799)  then open http://127.0.0.1:8799/
    Access code for the mock: set MOCK_CODE, default is printed at start-up.
-   Switch scenarios while running:  /mock/scenario?name=normal|closed|empty|delayed|locked|unconfigured|nomarket|slow|failswitch (PLTR switch fails with 500) */
+   Switch scenarios while running:  /mock/scenario?name=normal|closed|preopen|empty|delayed|locked|unconfigured|nomarket|slow|failswitch (PLTR switch fails with 500) */
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
@@ -60,7 +60,8 @@ function state() {
   const now = Date.now();
   const body = { version: "0.1.0", serverTimeMs: now, date: "2026-11-24", maxStocks: 30, settings, stocks: scenario === "empty" ? [] : stocks, market: scenario === "empty" ? [] : market(), rules: scenario === "empty" ? [] : rules, pausedAll: stocks.length > 0 && stocks.every((x) => x.paused), counters: { polls: 214, alpaca_calls: 214, telegram_sent: 7 }, lastPollMs: scenario === "delayed" ? now - 200000 : now - 12000 };
   // Optional field the dashboard can use when the server sends it (see report: API gap). "nomarket" tests the clock fallback.
-  if (scenario === "closed") body.marketStatus = { status: "CLOSED", reason: "weekend", opensMs: now + 41 * 3600000, calendarValidUntil: "2027-12-31" };
+  if (scenario === "preopen") { body.lastSession = body.market.map((m) => ({ ...m, date: "2026-11-23", baseline: undefined })); body.market = []; body.marketStatus = { status: "CLOSED", reason: "Before the open", opensMs: now + 5 * 3600000, calendarValidUntil: "2027-12-31" }; }
+  else if (scenario === "closed") body.marketStatus = { status: "CLOSED", reason: "weekend", opensMs: now + 41 * 3600000, calendarValidUntil: "2027-12-31" };
   else if (scenario !== "nomarket") body.marketStatus = { status: "OPEN", closesMs: now + 5.3 * 3600000, calendarValidUntil: "2027-12-31" };
   return body;
 }

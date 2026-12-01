@@ -184,7 +184,13 @@ function buildAll() {
   if (!d) return [];
   const mc = marketNow();
   const byId = new Map((d.market || []).map((m) => [m.symbol, m]));
-  return (d.stocks || []).map((s0) => { const s = S.pend.has(s0.symbol) ? { ...s0, paused: S.pend.get(s0.symbol) } : s0; return L.buildVM(s, byId.get(s.symbol), d.rules || [], d.settings, nowMs(), mc.open, { offline: S.conn === "offline", pausedAll: !!d.pausedAll, splitDone: d.splitDone || [] }); });
+  // Before the first poll of the day: show the stock's last session as a reference (never while the market is open).
+  const lastById = mc.open ? new Map() : new Map((d.lastSession || []).map((m) => [m.symbol, m]));
+  return (d.stocks || []).map((s0) => {
+    const s = S.pend.has(s0.symbol) ? { ...s0, paused: S.pend.get(s0.symbol) } : s0;
+    const today = byId.get(s.symbol), past = today ? undefined : lastById.get(s.symbol);
+    return L.buildVM(s, today ?? past, d.rules || [], d.settings, nowMs(), mc.open, { offline: S.conn === "offline", pausedAll: !!d.pausedAll, splitDone: d.splitDone || [], lastSession: !!past });
+  });
 }
 const getVM = (sym) => buildAll().find((v) => v.sym === sym);
 const activeRules = () => (S.data?.rules || []).filter(L.isActiveRule);
@@ -344,7 +350,7 @@ function ageChip(v) {
   upd(); S.updaters.push(upd);
   return el;
 }
-const lastTime = (v) => (Number.isFinite(v.lastT) ? "Last recorded " + L.both(v.lastT, true) : "No trade recorded today");
+const lastTime = (v) => (v.sessionDate ? "Last session " + L.dayLabel(v.sessionDate) + (Number.isFinite(v.lastT) ? " · final trade " + L.both(v.lastT, true) : "") : Number.isFinite(v.lastT) ? "Last recorded " + L.both(v.lastT, true) : "No trade recorded today");
 function changeEl(v) {
   if (!Number.isFinite(v.changeAbs)) return h("span", { class: "chg", text: "" });
   const up = v.changeAbs >= 0;
@@ -464,7 +470,7 @@ function cardEl(v) {
       h("div", { class: "ctop" }, h("h3", { text: v.sym }), switchBtn(v)),
       h("div", { class: "prow" }, h("div", { class: "dm" }, h("div", { class: "big num", text: Number.isFinite(v.last) ? "$" + L.money(v.last) : "\u2014" }), changeEl(v)), chip),
       attentionEl(v),
-      h("div", { class: "dm age", title: lastTime(v) }, h("span", { class: "lastt", text: Number.isFinite(v.lastT) ? "Last " + L.hm(v.lastT, L.TZ_ET, true) + " ET" : "No trade today" }), ageChip(v)),
+      h("div", { class: "dm age", title: lastTime(v) }, h("span", { class: "lastt", text: v.sessionDate ? "Last session " + L.dayLabel(v.sessionDate) : Number.isFinite(v.lastT) ? "Last " + L.hm(v.lastT, L.TZ_ET, true) + " ET" : "No trade today" }), ageChip(v)),
       h("dl", { class: "rws g2 dm" }, rw("Prev Close", dollars(v.prev)), rw("Open", dollars(v.open)),
         rw("Day high", dollars(v.dayHigh)), rw("Day low", dollars(v.dayLow)),
         rw("LOW alert", lv(v.low, v.loP)), rw("HIGH alert", lv(v.high, v.hiP)),

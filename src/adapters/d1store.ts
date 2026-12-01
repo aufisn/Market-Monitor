@@ -185,6 +185,15 @@ export class D1Store implements Store {
   }
 
   // ------------------------------------------------------------ market + baseline
+  /** Each symbol's newest market row before `date` (its last session). Display only: the dashboard shows it before the open. */
+  async lastSessionMarket(date: TradingDate): Promise<MarketState[]> {
+    const rows = await this.all<{ json: string }>(this.p(
+      "SELECT m.json FROM market_state m JOIN (SELECT symbol, MAX(date) AS d FROM market_state WHERE date < ? GROUP BY symbol) x ON m.symbol = x.symbol AND m.date = x.d",
+      date,
+    ));
+    return rows.map((r) => safeParse<MarketState | null>(r.json, null)).filter((x): x is MarketState => !!x);
+  }
+
   async getMarketStates(date: TradingDate): Promise<MarketState[]> {
     const rows = await this.all<{ json: string }>(this.p("SELECT json FROM market_state WHERE date = ?", date));
     const out: MarketState[] = [];
