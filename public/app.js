@@ -572,12 +572,14 @@ function watchlistTab(root) {
       const alert = v?.status === "CROSSED";
       c.btn.classList.toggle("on", sym === st.focus);
       c.btn.classList.toggle("off", !!v?.paused);
-      const mv = marketNow().open && Number.isFinite(v?.changePct) ? (v.changePct > 0 ? "up" : v.changePct < 0 ? "down" : "") : "";
-      c.btn.classList.toggle("up", mv === "up"); c.btn.classList.toggle("down", mv === "down");
+      // stalled: market open but no new trade for over 5 minutes (or no connection) -> light grey, whatever the move
+      const stalled = marketNow().open && !!v && (v.fresh === "offline" || v.fresh === "none" || (Number.isFinite(v.ageS) && v.ageS > L.FRESH_RED_S));
+      const mv = stalled ? "stalled" : marketNow().open && Number.isFinite(v?.changePct) ? (v.changePct > 0 ? "up" : v.changePct < 0 ? "down" : "") : "";
+      c.btn.classList.toggle("up", mv === "up"); c.btn.classList.toggle("down", mv === "down"); c.btn.classList.toggle("stalled", mv === "stalled");
       if (sym === st.focus) c.btn.setAttribute("aria-current", "true"); else c.btn.removeAttribute("aria-current");
       c.dot.hidden = !alert;
       if (sym === st.focus && !c.shown) { c.shown = true; c.btn.scrollIntoView({ inline: "nearest", block: "nearest" }); } else if (sym !== st.focus) c.shown = false;
-      c.sr.textContent = (mv ? (mv === "up" ? ", up " : ", down ") + L.signed(v.changePct) + "% today" : "") + (alert ? ", alert active" : "") + (v?.paused ? ", alerts off" : "");
+      c.sr.textContent = (mv === "stalled" ? ", no new trade for over 5 minutes" : mv ? (mv === "up" ? ", up " : ", down ") + L.signed(v.changePct) + "% today" : "") + (alert ? ", alert active" : "") + (v?.paused ? ", alerts off" : "");
     });
   }
   function renderBanners() {

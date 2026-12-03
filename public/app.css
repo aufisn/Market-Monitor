@@ -318,3 +318,5 @@ input[readonly] { background: var(--surface2); border-style: dashed; color: var(
 .chipb.on.down { background: var(--text); color: var(--bg); box-shadow: inset 0 -5px 0 var(--bad); }
 /* no IEX trade while the server is polling fine: calm, not an error */
 .chip.f-quiet { color: var(--muted); border: 2px dashed var(--line); background: var(--surface2); }
+.chipb.stalled { background: var(--surface2); border: 2px dashed var(--muted); color: var(--muted); }
+.chipb.on.stalled { background: var(--text); color: var(--bg); box-shadow: inset 0 -5px 0 var(--muted); }
