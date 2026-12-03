@@ -159,16 +159,19 @@ export function volumeText(v) {
 }
 
 /* ---------------------------------------------------------------- per-stock view model */
-export function freshness(ageS, marketOpen, offline) {
+/** pollFresh: the server polled recently, so an old trade means the stock is not trading on IEX (quiet), not that data is stuck. */
+export function freshness(ageS, marketOpen, offline, pollFresh) {
   if (!Number.isFinite(ageS)) return "none";
   if (offline) return "offline";
   if (!marketOpen) return "closed";
+  if (pollFresh && ageS > FRESH_AMBER_S) return "quiet";
   return ageS > FRESH_RED_S ? "red" : ageS > FRESH_AMBER_S ? "amber" : "fresh";
 }
 export const FRESH_LABEL = {
   fresh: "● FRESH",
   amber: "⏱ SLOW (over 60 s)",
   red: "⛔ STALE (over 5 min)",
+  quiet: "◌ No IEX trade for",
   closed: "○ MARKET CLOSED",
   offline: "⛔ NOT LIVE (no connection)",
   none: "— NO TRADE",
@@ -210,6 +213,25 @@ export function attentionLine(vm, nowMs) {
 export const splitRatio = (s) => +Number(s.newRate).toFixed(4) + "-for-" + +Number(s.oldRate).toFixed(4);
 export const sameSplit = (a, b) => !!a && !!b && a.exDate === b.exDate && a.oldRate === b.oldRate && a.newRate === b.newRate;
 const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+/** Day chart geometry: points over the 09:30-16:00 ET session, y from the prices and Prev Close. Null when there is too little. */
+export function dayChartModel(points, last, lastT, prev, date, w = 100, hgt = 32) {
+  const pts = (points || []).filter((p) => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1])).map((p) => [p[0], p[1]]);
+  if (Number.isFinite(last) && Number.isFinite(lastT) && (!pts.length || lastT >= pts[pts.length - 1][0])) pts.push([lastT, last]);
+  if (pts.length < 2 || !/^\d{4}-\d{2}-\d{2}$/.test(date || "")) return null;
+  const t0 = etWallToMs(date, 9, 30), t1 = etWallToMs(date, 16, 0);
+  const ys = pts.map((p) => p[1]).concat(Number.isFinite(prev) ? [prev] : []);
+  let lo = Math.min(...ys), hi = Math.max(...ys);
+  if (hi - lo < 1e-9) { lo -= 0.5; hi += 0.5; }
+  const pad = (hi - lo) * 0.08; lo -= pad; hi += pad;
+  const X = (t) => Math.max(0, Math.min(w, ((t - t0) / (t1 - t0)) * w));
+  const Y = (p) => hgt - ((p - lo) / (hi - lo)) * hgt;
+  const r = (n) => Math.round(n * 10) / 10;
+  return {
+    path: pts.map((p, i) => (i ? "L" : "M") + r(X(p[0])) + " " + r(Y(p[1]))).join(" "),
+    base: Number.isFinite(prev) ? r(Y(prev)) : null,
+    up: Number.isFinite(prev) ? pts[pts.length - 1][1] >= prev : null,
+  };
+}
 /** "Mon 30 Nov" from YYYY-MM-DD. */
 export function dayLabel(d) {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d || "");
@@ -303,9 +325,9 @@ export function buildVM(stock, market, rules, settings, nowMs, marketOpen, flags
   else if (near) status = "NEAR";
   else status = "OK";
 
-  const fr = freshness(ageS, marketOpen, flags.offline);
+  const fr = freshness(ageS, marketOpen, flags.offline, flags.pollFresh);
   return {
-    sym: stock.symbol, stock, status, near, sessionDate: flags.lastSession ? market?.date : undefined, muted, paused, pausedAll: !!flags.pausedAll, notes: stock.notes || "",
+    sym: stock.symbol, stock, status, near, dayPrices: market?.dayPrices, date: market?.date, sessionDate: flags.lastSession ? market?.date : undefined, muted, paused, pausedAll: !!flags.pausedAll, notes: stock.notes || "",
     last, lastT, ageS, fresh: fr, prev, open: market?.open, dayHigh: market?.dayHigh, dayLow: market?.dayLow, cumVolume: market?.cumVolume,
     high: hi, low: lo, hiP, loP, vol: stock.volume, range52: !!stock.range52, w52: market?.w52,
     fast: stock.fast, averages: !!stock.averages, news: !!stock.news, split: upcomingSplit(market?.splits, market?.date || ""),

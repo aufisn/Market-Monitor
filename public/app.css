@@ -304,3 +304,17 @@ input[readonly] { background: var(--surface2); border-style: dashed; color: var(
 .tbl td:last-child { text-align: right; font-weight: 700; }
 .tbl td.ar { color: var(--muted); text-align: center; width: 2rem; }
 .more .hint.auto { margin: .5rem 0 0; padding: .45rem .6rem; border-radius: .5rem; background: var(--surface2); }
+
+/* day chart beside the price: green above Prev Close, red below */
+.dchart { flex: 1 1 5rem; min-width: 3.5rem; max-width: 10rem; height: 2.4rem; align-self: center; overflow: visible; }
+.dchart .dl { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.dchart .dl.up { stroke: var(--ok); } .dchart .dl.down { stroke: var(--bad); } .dchart .dl.flat { stroke: var(--muted); }
+.dchart .dbase { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; opacity: .7; }
+@media (max-width: 47.49rem) { .stchip { flex: 0 0 auto; } .stchip .chip { white-space: nowrap; } }
+/* ticker pills: light green up, light red down, white while closed */
+.chipb.up { background: var(--ok-bg); border-color: var(--ok); color: var(--ok); }
+.chipb.down { background: var(--bad-bg); border-color: var(--bad); color: var(--bad); }
+.chipb.on.up { background: var(--text); color: var(--bg); box-shadow: inset 0 -5px 0 var(--ok); }
+.chipb.on.down { background: var(--text); color: var(--bg); box-shadow: inset 0 -5px 0 var(--bad); }
+/* no IEX trade while the server is polling fine: calm, not an error */
+.chip.f-quiet { color: var(--muted); border: 2px dashed var(--line); background: var(--surface2); }

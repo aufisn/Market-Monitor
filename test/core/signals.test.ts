@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { runTick } from "../../src/core/engine";
 import type { Ports } from "../../src/core/engine";
 import { MIN } from "../../src/core/time";
-import { addMinutePrice, averageSide, evaluateFast, marketMove } from "../../src/core/signals";
+import { addDayPrice, addMinutePrice, averageSide, evaluateFast, marketMove } from "../../src/core/signals";
 import { buildYearRange } from "../../src/core/yearrange";
 import { DAY1, et, rig, snap } from "./memory";
 import type { Rig } from "./memory";
@@ -73,5 +73,17 @@ describe("market note (SPY)", () => {
     set(r, "AAA", 111, at("10:00")); await tick(r, at("10:00"));
     expect(r.store.events("FIRST_ALERT")[0]!.market.marketMovePct).toBeCloseTo(-2);
     expect(r.store.market.get(`${D}|AAA`)?.marketMovePct).toBeUndefined(); // only on the event copy
+  });
+});
+
+describe("day chart prices", () => {
+  it("one point per 5-minute slot, the latest price wins, at most 90 points", () => {
+    let l = addDayPrice(undefined, at("09:31"), 10);
+    l = addDayPrice(l, at("09:34:59"), 11);
+    l = addDayPrice(l, at("09:35"), 12);
+    expect(l).toEqual([[at("09:30"), 11], [at("09:35"), 12]]);
+    for (let i = 0; i < 200; i++) l = addDayPrice(l, at("09:40") + i * 5 * MIN, i);
+    expect(l).toHaveLength(90);
+    expect(l[l.length - 1]![1]).toBe(199);
   });
 });

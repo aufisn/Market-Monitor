@@ -15,7 +15,7 @@ import { EVENT_PRIORITY, priceSide } from "./ports";
 import type { Bar, Baseline, EodSummary, MarketData, MarketState, NewsHeadline, OutboundEvent, RuleKind, RuleState, Settings, Snapshot, StockConfig, Store, TradingDate, YearRange } from "./ports";
 import { evaluatePrice, evaluateVolume, isFlaggedTrade, priceInsideBuffer, resolveThreshold, volumeInsideBuffer } from "./rules";
 import { MIN, nyDate, nyParts } from "./time";
-import { MARKET_SYMBOL, addMinutePrice, averageSide, evaluateFast, marketMove } from "./signals";
+import { MARKET_SYMBOL, addDayPrice, addMinutePrice, averageSide, evaluateFast, marketMove } from "./signals";
 import { NEWS_EVERY_MIN, NEWS_LOOKBACK_MS, NEWS_PER_RUN, foldNews } from "./news";
 import { adjustPrev, applySplit, fixRangeForSplit, sameSplit, scaleBarsForSplits, splitDoneKey, splitLevels, splitWarnKey, splitWindow, upcomingSplit, validSplit } from "./splits";
 import { W52_PER_RUN_PRE_OPEN, W52_PER_RUN_SESSION, buildYearRange, high52Threshold, low52Threshold, needYearRange, yearWindow } from "./yearrange";
@@ -136,7 +136,10 @@ function refresh(prev: MarketState | undefined, symbol: string, date: TradingDat
   if (minuteClose !== undefined && prev?.lastPollMs !== undefined && Math.floor(nowMs / MIN) > Math.floor(prev.lastPollMs / MIN)) {
     ms.recentMinuteCloses = [...(prev.recentMinuteCloses ?? []), minuteClose].slice(-5);
   }
-  if (ms.last && ms.last.t >= nowMs - 2 * MIN) ms.minutePrices = addMinutePrice(prev?.minutePrices, nowMs, ms.last.p);
+  if (ms.last && ms.last.t >= nowMs - 2 * MIN) {
+    ms.minutePrices = addMinutePrice(prev?.minutePrices, nowMs, ms.last.p);
+    ms.dayPrices = addDayPrice(prev?.dayPrices, nowMs, ms.last.p);
+  }
   ms.lastPollMs = nowMs;
   return ms;
 }

@@ -23,6 +23,21 @@ export function addMinutePrice(list: [number, number][] | undefined, tMs: number
   return out;
 }
 
+// ------------------------------------------------------------ day chart (dashboard)
+/** One point every 5 minutes: a 6.5-hour session is 78 points. */
+export const DAY_STEP_MIN = 5;
+const DAY_MAX_POINTS = 90;
+
+/** Puts the latest price in its 5-minute slot (newest last). The row is per trading date, so the list starts empty each day. */
+export function addDayPrice(list: [number, number][] | undefined, tMs: number, price: number): [number, number][] {
+  const slot = Math.floor(tMs / (DAY_STEP_MIN * MIN)) * DAY_STEP_MIN * MIN;
+  const out = (list ?? []).filter(([t]) => t <= slot).slice(-DAY_MAX_POINTS);
+  const last = out[out.length - 1];
+  if (last && last[0] === slot) out[out.length - 1] = [slot, price];
+  else out.push([slot, price]);
+  return out.slice(-DAY_MAX_POINTS);
+}
+
 export interface FastEval {
   /** Set when the move reached pct: the price now and the reference (window high for a fall, low for a rise). */
   crossing: { value: number } | null;

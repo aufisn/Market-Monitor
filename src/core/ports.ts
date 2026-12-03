@@ -203,6 +203,8 @@ export interface MarketState {
   w52?: YearRange;
   /** [minute start ms, last price in that minute], newest last, about 31 minutes (fast move). */
   minutePrices?: [number, number][];
+  /** [5-minute slot start ms, last price in that slot], today only, newest last (dashboard day chart). */
+  dayPrices?: [number, number][];
   /** Only on the copy carried by an alert event: the market's (SPY) move today in %, when it is at least 1%. */
   marketMovePct?: number;
   /** Splits from 40 days back to 90 days ahead (checked once a day before the open); missing = none known. */

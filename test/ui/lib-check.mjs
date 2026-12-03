@@ -7,7 +7,7 @@ assert.equal(L.both(L.etWallToMs("2026-11-24", 16, 0)), "16:00 ET / 01:00+1 Musc
 assert.equal(L.etWallToMs("2026-07-01", 9, 30), Date.UTC(2026, 6, 1, 13, 30));
 assert.equal(L.marketClock(T, null).status, "OPEN");
 assert.equal(L.marketClock(Date.UTC(2026, 10, 28, 18, 0), null).reason, "weekend");
-assert.equal(L.freshness(61, true), "amber"); assert.equal(L.freshness(301, true), "red"); assert.equal(L.freshness(10, true), "fresh"); assert.equal(L.freshness(999, false), "closed");
+assert.equal(L.freshness(61, true), "amber"); assert.equal(L.freshness(301, true), "red"); assert.equal(L.freshness(10, true), "fresh"); assert.equal(L.freshness(999, false), "closed"); assert.equal(L.freshness(600, true, false, true), "quiet"); assert.equal(L.freshness(30, true, false, true), "fresh");
 assert.equal(L.parseNum("$1,5"), 1.5); assert.ok(Number.isNaN(L.parseNum("1e3x")));
 assert.equal(L.evalThreshold({ which: "high", mode: "dollar", text: "190", prev: 189.5, last: 190.2 }).crossed, true);
 assert.equal(L.evalThreshold({ which: "low", mode: "percent", text: "-5", prev: 100, last: 99 }).price, 95);
@@ -86,3 +86,7 @@ assert.equal(L.attentionLine({ active: [], split: SP, splitDone: true, stock: st
 assert.match(L.splitSentence(SP), /each share becomes 4, so prices divide by 4/);
 assert.match(L.splitSentence({ ...SP, oldRate: 10, newRate: 1 }), /every 10 shares become 1, so prices multiply by 10/);
 console.log("lib-check ok");
+
+{ const m = L.dayChartModel([[Date.parse("2026-11-24T14:30:00Z"), 10], [Date.parse("2026-11-24T17:00:00Z"), 9]], 11, Date.parse("2026-11-24T18:00:00Z"), 10, "2026-11-24");
+  assert.ok(m && m.path.startsWith("M0 ") && m.up === true && m.base > 0 && m.base < 32);
+  assert.equal(L.dayChartModel([], NaN, NaN, 10, "2026-11-24"), null); }

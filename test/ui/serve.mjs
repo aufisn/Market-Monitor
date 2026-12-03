@@ -41,6 +41,7 @@ const stocks = [
 const px = { PENNY: [0.4213, 0.4100, 0.4150, 10, 3e6],  AAPL: [190.2, 189.5, 189.9, 14, 41e6], JPM: [210.4, 209.2, 209.9, 9, 6.1e6], TSLA: [243.1, 240.2, 241, 20, 22e6], AMZN: [187.9, 181.0, 181.6, 30, 18e6], NVDA: [145.6, 138.2, 141.05, 6, 52e6], MSFT: [421.9, 421.8, 418.6, 10, 9e6], XOM: [111.2, 110.9, 111, 74, 5e6], GOOGL: [171.0, 170.2, 170.5, 360, 7e6] };
 const market = () => Object.entries(px).map(([symbol, [last, prev, open, age, vol]]) => ({
   symbol, date: "2026-11-24", last: { t: Date.now() - age * 1000 * (scenario === "delayed" ? 1 : 1), p: last, s: 100 }, open, dayHigh: Math.max(last, open) + 0.6, dayLow: Math.min(last, open) - 0.7, cumVolume: vol,
+  dayPrices: Array.from({ length: 50 }, (_, i) => [Date.parse("2026-11-24T14:30:00Z") + i * 300000, +(open + (last - open) * (i / 49) + Math.sin(i * 0.7 + symbol.length) * Math.abs(last - prev) * 0.4).toFixed(4)]),
   prev: { symbol, date: "2026-11-23", close: prev, high: prev + 1.4, low: prev - 1.9, volume: vol * 4 }, lastPollMs: Date.now() - 12000,
   ...(symbol === "XOM" ? {} : { w52: { date: "2026-11-24", sessions: symbol === "PLTR" ? 120 : 251, high: symbol === "NVDA" ? 145.3 : +(last * 1.25).toFixed(2), highDate: "2026-03-12", low: +(last * 0.7).toFixed(4), lowDate: "2026-06-02", ma50: +(last * 1.04).toFixed(2), ma200: +(last * 0.998).toFixed(2), lastClose: prev } }),
   ...(symbol === "AAPL" ? { splits: [{ exDate: "2026-12-07", oldRate: 1, newRate: 4 }] } : {}),

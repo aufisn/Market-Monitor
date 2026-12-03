@@ -48,7 +48,7 @@ async function route(request: Request, ctx: Ctx, url: URL): Promise<Response> {
     // Before the first poll of the day a stock has no row yet: send its last session so the screen has a reference (display only).
     const ms = marketStatus(now, date);
     const missing = snap.stocks.some((s) => !snap.market.some((x) => x.symbol === s.symbol));
-    const lastSession = missing && ms.status === "CLOSED" ? (await ctx.store.lastSessionMarket(date)).map(({ symbol, date: d, last, open, dayHigh, dayLow, cumVolume, prev, w52 }) => ({ symbol, date: d, last, open, dayHigh, dayLow, cumVolume, prev, w52 })) : [];
+    const lastSession = missing && ms.status === "CLOSED" ? (await ctx.store.lastSessionMarket(date)).map(({ symbol, date: d, last, open, dayHigh, dayLow, cumVolume, prev, w52, dayPrices }) => ({ symbol, date: d, last, open, dayHigh, dayLow, cumVolume, prev, w52, dayPrices })) : [];
     return json({ version: APP_VERSION, serverTimeMs: now, date, maxStocks: MAX_STOCKS, ...snap, market, lastSession, splitDone, marketStatus: ms, pausedAll: snap.stocks.some((s) => s.enabled) && snap.stocks.filter((s) => s.enabled).every((s) => s.paused) });
   }
 

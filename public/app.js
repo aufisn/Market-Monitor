@@ -189,7 +189,8 @@ function buildAll() {
   return (d.stocks || []).map((s0) => {
     const s = S.pend.has(s0.symbol) ? { ...s0, paused: S.pend.get(s0.symbol) } : s0;
     const today = byId.get(s.symbol), past = today ? undefined : lastById.get(s.symbol);
-    return L.buildVM(s, today ?? past, d.rules || [], d.settings, nowMs(), mc.open, { offline: S.conn === "offline", pausedAll: !!d.pausedAll, splitDone: d.splitDone || [], lastSession: !!past });
+    const pollFresh = S.conn !== "offline" && Number.isFinite(d.lastPollMs) && nowMs() - d.lastPollMs <= 120000;
+    return L.buildVM(s, today ?? past, d.rules || [], d.settings, nowMs(), mc.open, { offline: S.conn === "offline", pausedAll: !!d.pausedAll, splitDone: d.splitDone || [], lastSession: !!past, pollFresh });
   });
 }
 const getVM = (sym) => buildAll().find((v) => v.sym === sym);
@@ -330,22 +331,41 @@ function forgetCode() {
 
 /* ------------------------------------------------------------ shared pieces */
 const STATUS = {
-  OK: ["✓", "OK"], NEAR: ["◔", "NEAR"], CROSSED: ["⚠", "CROSSED – UNACKNOWLEDGED"], ACK: ["✔", "ACKNOWLEDGED"],
+  OK: ["✓", "OK"], NEAR: ["◔", "NEAR"], CROSSED: ["✖", "Ack"], ACK: ["✔", "Ack"],
   MUTED: ["\u{1f507}", "MUTED"], PAUSED: ["⏸", "Alerts off"], NODATA: ["—", "NO DATA"], BUILDING: ["◌", "BUILDING"], NOBASELINE: ["◌", "NO BASELINE"],
 };
 function statusChip(v) {
   if (v.paused && v.status === "CROSSED") { const f = document.createDocumentFragment(); f.append(statusChip({ ...v, paused: false }), h("span", { class: "chip st-PAUSED", text: "\u23f8 Alerts off" })); return f; }
   const [i, t] = STATUS[v.status];
   let extra = "";
-  if (v.status === "ACK" && v.ackMs) extra = " " + L.hm(v.ackMs, L.TZ_MU) + " Muscat";
   if (v.status === "MUTED") extra = " until " + L.both(v.stock.mutedUntilMs);
-  return h("span", { class: "chip st-" + v.status, text: i + " " + t + extra });
+  const full = v.status === "ACK" ? "Acknowledged" + (v.ackMs ? " " + L.hm(v.ackMs, L.TZ_MU) + " Muscat" : "") : v.status === "CROSSED" ? "Crossed, not acknowledged" : null;
+  return h("span", { class: "chip st-" + v.status, text: i + " " + t + extra, ...(full ? { title: full, "aria-label": full } : {}) });
+}
+/** Today's prices as a small line: green above Prev Close, red below (dashed line). */
+let chartN = 0;
+function dayChart(v) {
+  const m = L.dayChartModel(v.dayPrices, v.last, v.lastT, v.prev, v.date);
+  if (!m) return h("div", { class: "dchart", "aria-hidden": "true" });
+  const NS = "http://www.w3.org/2000/svg", id = "dc" + ++chartN;
+  const el = (tag, at) => { const e = document.createElementNS(NS, tag); for (const k in at) e.setAttribute(k, at[k]); return e; };
+  const svg = el("svg", { viewBox: "0 0 100 32", preserveAspectRatio: "none", class: "dchart", role: "img", "aria-label": "Today's price line, " + (m.up === null ? "" : m.up ? "above" : "below") + " Prev Close" });
+  if (m.base === null) { svg.append(el("path", { d: m.path, class: "dl flat", "vector-effect": "non-scaling-stroke" })); return svg; }
+  const defs = el("defs", {});
+  const ca = el("clipPath", { id: id + "a" }); ca.append(el("rect", { x: 0, y: 0, width: 100, height: m.base }));
+  const cb = el("clipPath", { id: id + "b" }); cb.append(el("rect", { x: 0, y: m.base, width: 100, height: 32 - m.base }));
+  defs.append(ca, cb);
+  svg.append(defs,
+    el("line", { x1: 0, x2: 100, y1: m.base, y2: m.base, class: "dbase", "vector-effect": "non-scaling-stroke" }),
+    el("path", { d: m.path, class: "dl up", "clip-path": "url(#" + id + "a)", "vector-effect": "non-scaling-stroke" }),
+    el("path", { d: m.path, class: "dl down", "clip-path": "url(#" + id + "b)", "vector-effect": "non-scaling-stroke" }));
+  return svg;
 }
 function ageChip(v) {
   const el = h("span", { class: "chip f-" + v.fresh });
   const upd = () => {
     const a = Number.isFinite(v.lastT) ? (nowMs() - v.lastT) / 1000 : NaN;
-    el.textContent = Number.isFinite(a) ? L.FRESH_LABEL[v.fresh] + " · " + L.ageText(a) + " old" : L.FRESH_LABEL.none;
+    el.textContent = !Number.isFinite(a) ? L.FRESH_LABEL.none : v.fresh === "quiet" ? L.FRESH_LABEL.quiet + " " + L.ageText(a) : L.FRESH_LABEL[v.fresh] + " · " + L.ageText(a) + " old";
   };
   upd(); S.updaters.push(upd);
   return el;
@@ -453,7 +473,7 @@ function cardEl(v) {
   let body;
   if (wide) {
     body = [
-      h("div", { class: "ctop" }, h("h3", { text: v.sym }), price, chip, switchBtn(v)),
+      h("div", { class: "ctop" }, h("h3", { text: v.sym }), price, dayChart(v), chip, switchBtn(v)),
       age, attentionEl(v),
       h("div", { class: "cols" },
         h("dl", { class: "rws dm" }, rw("Prev Close", dollars(v.prev)), rw("Open", dollars(v.open)), rw("Day high", dollars(v.dayHigh)), rw("Day low", dollars(v.dayLow))),
@@ -468,7 +488,7 @@ function cardEl(v) {
     const lv = (t, p) => (!t ? "\u2014" : p === undefined ? L.signed(t.value) + "%" : "$" + L.money(p));
     body = [
       h("div", { class: "ctop" }, h("h3", { text: v.sym }), switchBtn(v)),
-      h("div", { class: "prow" }, h("div", { class: "dm" }, h("div", { class: "big num", text: Number.isFinite(v.last) ? "$" + L.money(v.last) : "\u2014" }), changeEl(v)), chip),
+      h("div", { class: "prow" }, h("div", { class: "dm" }, h("div", { class: "big num", text: Number.isFinite(v.last) ? "$" + L.money(v.last) : "\u2014" }), changeEl(v)), dayChart(v), chip),
       attentionEl(v),
       h("div", { class: "dm age", title: lastTime(v) }, h("span", { class: "lastt", text: v.sessionDate ? "Last session " + L.dayLabel(v.sessionDate) : Number.isFinite(v.lastT) ? "Last " + L.hm(v.lastT, L.TZ_ET, true) + " ET" : "No trade today" }), ageChip(v)),
       h("dl", { class: "rws g2 dm" }, rw("Prev Close", dollars(v.prev)), rw("Open", dollars(v.open)),
@@ -552,10 +572,12 @@ function watchlistTab(root) {
       const alert = v?.status === "CROSSED";
       c.btn.classList.toggle("on", sym === st.focus);
       c.btn.classList.toggle("off", !!v?.paused);
+      const mv = marketNow().open && Number.isFinite(v?.changePct) ? (v.changePct > 0 ? "up" : v.changePct < 0 ? "down" : "") : "";
+      c.btn.classList.toggle("up", mv === "up"); c.btn.classList.toggle("down", mv === "down");
       if (sym === st.focus) c.btn.setAttribute("aria-current", "true"); else c.btn.removeAttribute("aria-current");
       c.dot.hidden = !alert;
       if (sym === st.focus && !c.shown) { c.shown = true; c.btn.scrollIntoView({ inline: "nearest", block: "nearest" }); } else if (sym !== st.focus) c.shown = false;
-      c.sr.textContent = (alert ? ", alert active" : "") + (v?.paused ? ", alerts off" : "");
+      c.sr.textContent = (mv ? (mv === "up" ? ", up " : ", down ") + L.signed(v.changePct) + "% today" : "") + (alert ? ", alert active" : "") + (v?.paused ? ", alerts off" : "");
     });
   }
   function renderBanners() {
