@@ -27,15 +27,15 @@ let scenario = "normal";
 const T0 = Date.now();
 const mk = (symbol, o) => ({ symbol, enabled: true, ...o });
 const stocks = [
-  mk("AAPL", { high: { mode: "dollar", value: 200 }, low: { mode: "dollar", value: 180 }, volume: { mode: "multiple", value: 2 } }),
-  mk("JPM", { high: { mode: "percent", value: 5 }, low: { mode: "percent", value: -5 } }),
-  mk("TSLA", { high: { mode: "dollar", value: 260 }, low: { mode: "dollar", value: 225 }, volume: { mode: "absolute", value: 30000000 }, range52: true, fast: { pct: 3, minutes: 15 } }),
-  mk("AMZN", { high: { mode: "dollar", value: 190 }, low: { mode: "dollar", value: 170 }, news: true }),
-  mk("NVDA", { high: { mode: "dollar", value: 145 }, low: { mode: "dollar", value: 130 }, volume: { mode: "multiple", value: 2 }, range52: true }),
-  mk("MSFT", { high: { mode: "dollar", value: 435 }, low: { mode: "dollar", value: 420 } }),
-  mk("XOM", { high: { mode: "dollar", value: 118 }, low: { mode: "dollar", value: 104 }, wlxOut: true }),
-  mk("GOOGL", { high: { mode: "dollar", value: 185 }, low: { mode: "dollar", value: 165 } }),
-  mk("PENNY", { low: { mode: "dollar", value: 0.38 }, high: { mode: "dollar", value: 0.5 }, boughtPrice: 0.425 }),
+  mk("AAPL", { name: "Apple Inc.", high: { mode: "dollar", value: 200 }, low: { mode: "dollar", value: 180 }, volume: { mode: "multiple", value: 2 } }),
+  mk("JPM", { name: "JPMorgan Chase & Co.", high: { mode: "percent", value: 5 }, low: { mode: "percent", value: -5 } }),
+  mk("TSLA", { name: "Tesla, Inc.", high: { mode: "dollar", value: 260 }, low: { mode: "dollar", value: 225 }, volume: { mode: "absolute", value: 30000000 }, range52: true, fast: { pct: 3, minutes: 15 } }),
+  mk("AMZN", { name: "Amazon.com, Inc.", high: { mode: "dollar", value: 190 }, low: { mode: "dollar", value: 170 }, news: true }),
+  mk("NVDA", { name: "NVIDIA Corporation", high: { mode: "dollar", value: 145 }, low: { mode: "dollar", value: 130 }, volume: { mode: "multiple", value: 2 }, range52: true }),
+  mk("MSFT", { name: "Microsoft Corporation", high: { mode: "dollar", value: 435 }, low: { mode: "dollar", value: 420 } }),
+  mk("XOM", { name: "Exxon Mobil Corporation", high: { mode: "dollar", value: 118 }, low: { mode: "dollar", value: 104 }, wlxOut: true }),
+  mk("GOOGL", { name: "Alphabet Inc.", high: { mode: "dollar", value: 185 }, low: { mode: "dollar", value: 165 } }),
+  mk("PENNY", { name: "Penny Example Holdings International Incorporated Very Long Name", low: { mode: "dollar", value: 0.38 }, high: { mode: "dollar", value: 0.5 }, boughtPrice: 0.425 }),
   mk("PLTR", { low: { mode: "dollar", value: 20 } }),
 ];
 const px = { PENNY: [0.4213, 0.4100, 0.4150, 10, 3e6],  AAPL: [190.2, 189.5, 189.9, 14, 41e6], JPM: [210.4, 209.2, 209.9, 9, 6.1e6], TSLA: [243.1, 240.2, 241, 20, 22e6], AMZN: [187.9, 181.0, 181.6, 30, 18e6], NVDA: [145.6, 138.2, 141.05, 6, 52e6], MSFT: [421.9, 421.8, 418.6, 10, 9e6], XOM: [111.2, 110.9, 111, 74, 5e6], GOOGL: [171.0, 170.2, 170.5, 360, 7e6] };
@@ -86,6 +86,14 @@ async function api(req, res, url) {
   const m = req.method;
   if (p === "/api/state") {
     return J(res, 200, state());
+  }
+  if (p === "/api/lookup") {
+    const sym = (url.searchParams.get("symbol") || "").trim().toUpperCase();
+    const KNOWN = { BATL: ["Battalion Oil Corporation", "NYSE American", "stock"], XLE: ["Energy Select Sector SPDR Fund", "NYSE Arca", "fund"], IBM: ["International Business Machines Corporation", "NYSE", "stock"] };
+    await new Promise((r) => setTimeout(r, 300));
+    if (!/^[A-Z0-9]{1,5}([.-][A-Z0-9]{1,2})?$/.test(sym)) return J(res, 400, { error: "INVALID_INPUT", message: "symbol: must be 1-5 letters" });
+    const k = KNOWN[sym] || (stocks.find((s) => s.symbol === sym) ? [stocks.find((s) => s.symbol === sym).name || sym, "NYSE", "stock"] : null);
+    return J(res, 200, k ? { symbol: sym, found: true, name: k[0], exchange: k[1], kind: k[2] } : { symbol: sym, found: false, reason: sym + " was not found in the data source." });
   }
   if (p === "/api/stocks" && m === "POST") {
     const b = await body(req);

@@ -7,7 +7,7 @@
  *
  * Everything not confirmed against live responses is tagged [UNVERIFIED-PHASE0].
  */
-import type { Bar, DailyRef, MarketData, NewsHeadline, Snapshot, SplitInfo, Symbol, TradingDate } from "../core/ports";
+import type { AssetInfo, Bar, DailyRef, MarketData, NewsHeadline, Snapshot, SplitInfo, Symbol, TradingDate } from "../core/ports";
 import { cleanLinkUrl } from "./glance-fmt";
 import { CallCounter, nyDate, parseTime, realSleep, type Sleep } from "./util";
 
@@ -26,6 +26,7 @@ export interface AlpacaConfig {
   secretKey: string;
   fetch?: typeof fetch;
   baseUrl?: string; // default https://data.alpaca.markets
+  assetsUrl?: string; // read-only asset list (names); default https://paper-api.alpaca.markets (paper account, S-3)
   feed?: "iex" | "sip"; // live + intraday feed; default iex (free)
   timeoutMs?: number; // per attempt, default 4000
   maxRetryWaitMs?: number; // longest Retry-After we are willing to sit out inside a run, default 2500
@@ -45,6 +46,7 @@ const MIN = 60_000;
 export class AlpacaMarketData implements MarketData {
   private readonly f: typeof fetch;
   private readonly base: string;
+  private readonly assetsBase: string;
   private readonly feed: "iex" | "sip";
   private readonly timeoutMs: number;
   private readonly maxRetryWaitMs: number;
@@ -60,6 +62,7 @@ export class AlpacaMarketData implements MarketData {
   constructor(cfg: AlpacaConfig) {
     this.f = cfg.fetch ?? ((input, init) => fetch(input, init));
     this.base = (cfg.baseUrl ?? "https://data.alpaca.markets").replace(/\/+$/, "");
+    this.assetsBase = (cfg.assetsUrl ?? "https://paper-api.alpaca.markets").replace(/\/+$/, "");
     this.feed = cfg.feed ?? "iex";
     this.timeoutMs = cfg.timeoutMs ?? 4000;
     this.maxRetryWaitMs = cfg.maxRetryWaitMs ?? 2500;
@@ -246,14 +249,29 @@ export class AlpacaMarketData implements MarketData {
     return out;
   }
 
+  /** GET /v2/assets/{symbol} on the paper account: read-only (no orders). 404 or 422 means unknown. */
+  async assetInfo(symbol: Symbol): Promise<AssetInfo | null> {
+    let raw: { symbol?: string; name?: string; exchange?: string; status?: string; class?: string } | null;
+    try {
+      raw = await this.get(`/v2/assets/${encodeURIComponent(symbol)}`, {}, this.assetsBase);
+    } catch (e) {
+      if (e instanceof AlpacaError && (e.status === 404 || e.status === 422)) return null;
+      throw e;
+    }
+    if (!raw || typeof raw.name !== "string" || (raw.class !== undefined && raw.class !== "us_equity")) return null;
+    const full = plain(raw.name, 200);
+    return { symbol, name: shortName(full), exchange: EXCHANGES[raw.exchange ?? ""] ?? plain(raw.exchange ?? "", 20), kind: /\b(ETF|ETN|Fund|Trust|SPDR|iShares|Portfolio)\b/i.test(full) ? "fund" : "stock", active: raw.status !== "inactive" };
+  }
+
   // ---------------------------------------------------------------- HTTP
   /** Read-only GET on the market-data host for the one-time access check (news, corporate actions). Same headers, retries and errors. */
   async rawGet(path: "/v1beta1/news" | "/v1/corporate-actions", params: Record<string, string>): Promise<unknown> {
     return this.get<unknown>(path, params);
   }
 
-  private async get<T>(path: string, params: Record<string, string>): Promise<T> {
-    const url = `${this.base}${path}?${new URLSearchParams(params).toString()}`;
+  private async get<T>(path: string, params: Record<string, string>, base = this.base): Promise<T> {
+    const q = new URLSearchParams(params).toString();
+    const url = `${base}${path}${q ? "?" + q : ""}`;
     let lastErr: AlpacaError | undefined;
     for (let attempt = 0; attempt < 2; attempt++) {
       this.counter?.spend();
@@ -296,6 +314,18 @@ export class AlpacaMarketData implements MarketData {
     }
     throw lastErr ?? new AlpacaError("NETWORK", "market data request failed");
   }
+}
+
+const EXCHANGES: Record<string, string> = { NYSE: "NYSE", NASDAQ: "Nasdaq", AMEX: "NYSE American", ARCA: "NYSE Arca", BATS: "Cboe BZX", OTC: "OTC" };
+/** "NVIDIA Corporation Common Stock" -> "NVIDIA Corporation": drop the share-class wording at the end. */
+export function shortName(full: string): string {
+  let s = full.trim();
+  for (let i = 0; i < 3; i++) {
+    const t = s.replace(/[\s,]+(Class [A-Z]\b.*|Series [A-Z]\b.*|Common Stock|Common Shares|Ordinary Shares|Subordinate Voting Shares|American Depositary Shares.*|American Depository Shares.*|ADS\b.*|ADR\b.*|Shares of Beneficial Interest|Units?|New)$/i, "").trim();
+    if (t === s || t.length < 2) break;
+    s = t;
+  }
+  return s.slice(0, 80);
 }
 
 /** Plain text from a provider string: control characters removed, whitespace folded, cut to `max`. */

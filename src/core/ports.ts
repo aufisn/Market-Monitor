@@ -76,6 +76,21 @@ export interface MarketData {
   splits?(symbols: Symbol[], start: TradingDate, end: TradingDate): Promise<Record<Symbol, SplitInfo[]>>;
   /** Optional (additive, news headlines): headlines for many symbols created after sinceMs, newest first, ONE call. */
   news?(symbols: Symbol[], sinceMs: number, limit: number): Promise<NewsHeadline[]>;
+  /** Optional (additive, symbol check): the company or fund name of one symbol, ONE read-only call; null when unknown. */
+  assetInfo?(symbol: Symbol): Promise<AssetInfo | null>;
+}
+
+/** What a symbol is, for the Add check and the name on the card. Display only. */
+export interface AssetInfo {
+  symbol: Symbol;
+  /** Short display name, for example "Battalion Oil Corporation" (suffixes such as "Common Stock" removed). */
+  name: string;
+  /** Plain exchange name, for example "NYSE American"; may be empty. */
+  exchange: string;
+  /** "fund" when the name says ETF, fund or trust; otherwise "stock". A best guess from the name. */
+  kind: "stock" | "fund";
+  /** false when the provider lists the symbol as inactive (delisted). */
+  active: boolean;
 }
 
 /** A stock split: each `oldRate` shares become `newRate` shares on `exDate` (4-for-1: old 1, new 4; 1-for-10: old 10, new 1). */
@@ -132,6 +147,8 @@ export interface StockConfig {
   notes?: string;
   /** Optional: the user's own purchase price per share. Display only (dashed line on the 30-day chart); never used for alerts. */
   boughtPrice?: number;
+  /** Optional: the company or fund name from the symbol check (display only). */
+  name?: string;
   /** Optional: true leaves this stock out of the dashboard's Σ WLX index (for example an ETF). Display only. */
   wlxOut?: boolean;
   overrides?: Partial<Settings>;

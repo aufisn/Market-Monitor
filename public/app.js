@@ -134,6 +134,12 @@ function schedule(ms) {
   if (document.hidden || S.auth === "need" || S.auth === "locked") { timer = 0; return; }
   timer = setTimeout(() => poll(), ms);
 }
+/** Older stocks have no name yet: look up at most 3 per poll, each once per page load (the server saves it). */
+const nameTried = new Set();
+function fillNames(stocks) {
+  const todo = (stocks || []).filter((x) => !x.name && !nameTried.has(x.symbol)).slice(0, 3);
+  for (const x of todo) { nameTried.add(x.symbol); api("/api/lookup?symbol=" + encodeURIComponent(x.symbol)).catch(() => undefined); }
+}
 async function poll() {
   if (!S.code) return;
   const mine = ++seq;
@@ -148,6 +154,7 @@ async function poll() {
     ensureScreen();
     if (S.tab === "alerts") await loadHistory();
     refreshAll();
+    fillNames(st.stocks);
     schedule(POLL_MS);
   } catch (e) {
     if (mine !== seq) return;
@@ -506,10 +513,15 @@ function cardEl(v) {
   const age = h("div", { class: "dm age" }, h("span", { class: "lastt", text: lastTime(v) }), ageChip(v));
   const gblock = h("div", { class: "dm gblk" }, gaugeEl(v), distLine(v));
   const note = v.notes ? h("p", { class: "sm dm", text: "Note: " + v.notes }) : null;
+  // the company or fund name: small, one line, cut with "..." so it never moves the Alerts switch; tap shows it in full
+  const nameEl = v.name ? h("button", { type: "button", class: "cnm", title: v.name, "aria-label": v.sym + " is " + v.name, text: v.name, onclick: () => toast(v.sym + ": " + v.name) }) : h("span", { class: "cnm" });
+  const top2 = () => [
+    h("div", { class: "ctop" }, h("h3", { text: v.sym }), nameEl, switchBtn(v)),
+    h("div", { class: "prow" }, h("div", { class: "dm" }, h("div", { class: "big num", text: Number.isFinite(v.last) ? "$" + L.money(v.last) : "\u2014" }), changeEl(v)), dayChart(v), chip)];
   let body;
   if (wide) {
     body = [
-      h("div", { class: "ctop" }, h("h3", { text: v.sym }), price, dayChart(v), chip, switchBtn(v)),
+      ...top2(),
       age, attentionEl(v),
       h("div", { class: "cols" },
         h("dl", { class: "rws dm" }, rw("Prev Close", dollars(v.prev)), rw("Open", dollars(v.open)), rw("Day high", dollars(v.dayHigh)), rw("Day low", dollars(v.dayLow))),
@@ -523,8 +535,7 @@ function cardEl(v) {
     const volAl = !v.vol ? "not set" : v.vol.mode === "absolute" ? shortM(v.vol.value) + " sh" + (hasVol ? " (" + Math.round((v.cumVolume / v.vol.value) * 100) + "%)" : "") : v.vol.value + "x usual";
     const lv = (t, p) => (!t ? "\u2014" : p === undefined ? L.signed(t.value) + "%" : "$" + L.money(p));
     body = [
-      h("div", { class: "ctop" }, h("h3", { text: v.sym }), switchBtn(v)),
-      h("div", { class: "prow" }, h("div", { class: "dm" }, h("div", { class: "big num", text: Number.isFinite(v.last) ? "$" + L.money(v.last) : "\u2014" }), changeEl(v)), dayChart(v), chip),
+      ...top2(),
       attentionEl(v),
       h("div", { class: "dm age", title: lastTime(v) }, h("span", { class: "lastt", text: v.sessionDate ? "Last session " + L.dayLabel(v.sessionDate) : Number.isFinite(v.lastT) ? "Last " + L.hm(v.lastT, L.TZ_ET, true) + " ET" : "No trade today" }), ageChip(v)),
       h("dl", { class: "rws g2 dm" }, rw("Prev Close", dollars(v.prev)), rw("Open", dollars(v.open)),
@@ -965,10 +976,11 @@ function stockSheet(sym) {
     const noteIn = h("textarea", { class: "in ta", id: "sfNote", maxlength: "200", rows: "2", value: ex?.notes || "" });
     const boughtIn = h("input", { class: "in", id: "sfBought", type: "text", inputmode: "decimal", autocomplete: "off", placeholder: "not owned", value: Number.isFinite(ex?.boughtPrice) ? String(ex.boughtPrice) : "", "aria-describedby": "sfBoughtH" });
     // "More alerts" (design step 7): folded; one switch and one line each; only Fast move has settings.
+    let wlxTouched = false;
     const more = { range52: !!ex?.range52, fast: !!ex?.fast, averages: !!ex?.averages, news: !!ex?.news, wlx: !ex?.wlxOut };
     const mkSw = (id, key, label) => {
       const b = h("button", { type: "button", class: "sw", id, role: "switch", "aria-checked": more[key] ? "true" : "false", "aria-label": label, "aria-describedby": id + "H",
-        onclick: () => { more[key] = !more[key]; b.setAttribute("aria-checked", more[key] ? "true" : "false"); err.textContent = ""; calc(); } },
+        onclick: () => { if (key === "wlx") wlxTouched = true; more[key] = !more[key]; b.setAttribute("aria-checked", more[key] ? "true" : "false"); err.textContent = ""; calc(); } },
         h("span", { class: "t", "aria-hidden": "true" }));
       return b;
     };
@@ -1018,7 +1030,42 @@ function stockSheet(sym) {
       pvNote.textContent = r.vol.state === "ok" && r.vol.mode === "multiple" && L.usualVolumeWaits(!!v, v?.baseline) ? L.USUAL_VOLUME_NOTE : "";
       return r;
     }
-    const busy = (b) => { save.disabled = b; yes.disabled = b; save.textContent = b && !v ? "Checking the symbol ..." : v ? "Save" : "Add stock"; };
+    /* Add only: the symbol is checked as you type; Add stays off until the data source confirms it (or cannot be reached) */
+    const look = { sym: "", state: "", info: null, timer: 0 };
+    const symH = h("p", { class: "pv look", id: "sfSymH", "aria-live": "polite" });
+    const curSym = () => symIn.value.trim().toUpperCase();
+    const canAdd = () => !!v || (!full && look.sym === curSym() && (look.state === "ok" || look.state === "unknown"));
+    const showLook = () => {
+      symH.className = "pv look" + (look.state === "bad" ? " bad" : look.state === "ok" ? " ok" : "");
+      const i = look.info;
+      symH.replaceChildren();
+      if (look.state === "checking") symH.textContent = "Checking " + look.sym + " \u2026";
+      else if (look.state === "ok") symH.append("\u2714 Found: ", h("b", { text: i?.name || look.sym }), i?.name ? [i.exchange, i.kind === "fund" ? "ETF or fund" : "stock"].filter(Boolean).map((t) => " \u00b7 " + t).join("") : " (name not available)");
+      else if (look.state === "bad") symH.textContent = "\u2716 " + (look.reason || look.sym + " was not found.") + " Check the spelling. It can't be added.";
+      else if (look.state === "unknown") symH.textContent = "Could not check " + look.sym + " right now. It is checked again when you press Add stock.";
+      else symH.textContent = "";
+      if (!busyNow) save.disabled = !canAdd();
+    };
+    async function runLookup() {
+      const s = curSym();
+      if (!s) { look.sym = ""; look.state = ""; showLook(); return; }
+      if (!/^[A-Z0-9]{1,5}([.-][A-Z0-9]{1,2})?$/.test(s)) { look.sym = s; look.state = "bad"; look.reason = s + " is not a valid symbol (1-5 letters, for example NVDA or BRK.B)."; showLook(); return; }
+      look.sym = s; look.state = "checking"; look.info = null; showLook();
+      try {
+        const r = await api("/api/lookup?symbol=" + encodeURIComponent(s));
+        if (curSym() !== s) return;
+        look.state = r.found ? "ok" : "bad"; look.info = r; look.reason = r.reason;
+        if (r.found && r.kind === "fund" && !wlxTouched && more.wlx) { more.wlx = false; $("#sfWlx")?.setAttribute("aria-checked", "false"); }
+      } catch (e) {
+        if (curSym() !== s) return;
+        if (e instanceof ApiError && e.status === 400) { look.state = "bad"; look.reason = s + " is not a valid symbol."; }
+        else look.state = "unknown";
+      }
+      showLook();
+    }
+    if (!v) symIn.addEventListener("input", () => { clearTimeout(look.timer); look.state = ""; showLook(); look.timer = setTimeout(runLookup, 600); });
+    let busyNow = false;
+    const busy = (b) => { busyNow = b; save.disabled = b || !canAdd(); yes.disabled = b; save.textContent = b && !v ? "Checking the symbol ..." : v ? "Save" : "Add stock"; };
     async function doSave(r, confirmed) {
       busy(true); err.textContent = "";
       const body = confirmed ? { ...r.body, confirm: true } : r.body;
@@ -1052,7 +1099,7 @@ function stockSheet(sym) {
       if (v && !r.changed) { closeSheet(); toast("No changes to save."); return; }
       if (["low", "high"].some((k) => r[k].state === "ok" && r[k].crossed && r.body[k])) askConfirm(r); else doSave(r, false);
     } },
-      h("div", { class: "field" }, h("label", { for: "sfSym", text: "Symbol" }), symIn),
+      h("div", { class: "field" }, h("label", { for: "sfSym", text: "Symbol" }), symIn, v ? (v.name ? h("p", { class: "pv", text: v.name }) : null) : symH),
       h("div", { class: "field" }, h("label", { for: "sfLow", text: "LOW alert (optional)" }), h("div", { class: "frow" }, lowIn, lowU), pvLow),
       h("div", { class: "field" }, h("label", { for: "sfHigh", text: "HIGH alert (optional)" }), h("div", { class: "frow" }, highIn, highU), pvHigh),
       h("div", { class: "field" }, h("label", { for: "sfVol", text: "Volume alert (optional)" }), h("div", { class: "frow" }, volIn, volU), pvVol, pvNote),
@@ -1069,6 +1116,7 @@ function stockSheet(sym) {
       full ? h("p", { class: "notice warn", text: "The watchlist is full (" + (d?.maxStocks ?? 30) + " stocks). Remove one first." }) : null, form, confirmBox);
     if (full) save.disabled = true;
     calc();
+    if (!v) { if (curSym()) runLookup(); else showLook(); }
   });
 }
 /** Split warning: old -> new levels, one tap schedules the change for the split day (never automatic). */

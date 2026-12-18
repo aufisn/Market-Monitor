@@ -413,7 +413,7 @@ export function buildVM(stock, market, rules, settings, nowMs, marketOpen, flags
 
   const fr = freshness(ageS, marketOpen, flags.offline, flags.pollFresh);
   return {
-    sym: stock.symbol, stock, status, near, inIndex: !stock.wlxOut, days: market?.w52?.days, bought: Number.isFinite(stock.boughtPrice) && stock.boughtPrice > 0 ? stock.boughtPrice : undefined, dayPrices: market?.dayPrices, date: market?.date, sessionDate: flags.lastSession ? market?.date : undefined, muted, paused, pausedAll: !!flags.pausedAll, notes: stock.notes || "",
+    sym: stock.symbol, name: typeof stock.name === "string" ? stock.name : "", stock, status, near, inIndex: !stock.wlxOut, days: market?.w52?.days, bought: Number.isFinite(stock.boughtPrice) && stock.boughtPrice > 0 ? stock.boughtPrice : undefined, dayPrices: market?.dayPrices, date: market?.date, sessionDate: flags.lastSession ? market?.date : undefined, muted, paused, pausedAll: !!flags.pausedAll, notes: stock.notes || "",
     last, lastT, ageS, fresh: fr, prev, open: market?.open, dayHigh: market?.dayHigh, dayLow: market?.dayLow, cumVolume: market?.cumVolume,
     high: hi, low: lo, hiP, loP, vol: stock.volume, range52: !!stock.range52, w52: market?.w52,
     fast: stock.fast, averages: !!stock.averages, news: !!stock.news, split: upcomingSplit(market?.splits, market?.date || ""),

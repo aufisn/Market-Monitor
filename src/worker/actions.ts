@@ -9,7 +9,7 @@
 import { AlpacaError } from "../adapters/alpaca";
 import { nyDate } from "../adapters/util";
 import { acknowledge, acknowledgeAll, isActive, rearmAfterEdit } from "../core/alerts";
-import type { RuleKind, RuleState, SplitInfo, SplitLevels, StockConfig } from "../core/ports";
+import type { AssetInfo, RuleKind, RuleState, SplitInfo, SplitLevels, StockConfig } from "../core/ports";
 import { applySplit, sameSplit, splitDoneKey } from "../core/splits";
 import { drainOutbound } from "./outbox";
 import type { Ctx } from "./env";
@@ -78,7 +78,10 @@ export async function saveStock(ctx: Ctx, body: unknown, opts: SaveOptions): Pro
   const { confirm, ...patch } = raw;
   const stock = validateStockInput(patch, existing);
 
-  if (!existing) await verifySymbolExists(ctx, symbol);
+  if (!existing) {
+    const info = await verifySymbolExists(ctx, symbol);
+    if (info?.name) stock.name = info.name;
+  }
 
   const date = nyDate(ctx.now());
   const ms = (await ctx.store.getMarketStates(date)).find((m) => m.symbol === symbol);
@@ -97,15 +100,44 @@ export async function saveStock(ctx: Ctx, body: unknown, opts: SaveOptions): Pro
   return { stock, rearmed: existing ? changed : [] };
 }
 
-async function verifySymbolExists(ctx: Ctx, symbol: string): Promise<void> {
+/** The name lookup is best effort: a failure there never blocks adding a symbol that has prices. */
+async function assetOrNull(ctx: Ctx, symbol: string): Promise<AssetInfo | null | undefined> {
+  if (!ctx.market.assetInfo) return undefined;
+  try { return await ctx.market.assetInfo(symbol); } catch (e) { if (e instanceof AlpacaError) return undefined; throw e; }
+}
+
+async function verifySymbolExists(ctx: Ctx, symbol: string): Promise<AssetInfo | null | undefined> {
+  let has: boolean;
   try {
-    const snaps = await ctx.market.snapshots([symbol]);
-    if (!snaps[symbol]) throw new ApiError(422, "UNKNOWN_SYMBOL", `${symbol} was not found in the data source.`);
+    has = !!(await ctx.market.snapshots([symbol]))[symbol];
   } catch (e) {
-    if (e instanceof ApiError) throw e;
     if (e instanceof AlpacaError) throw new ApiError(502, "DATA_SOURCE_UNAVAILABLE", "Cannot check the symbol with the data source right now. Try again in a minute.");
     throw e;
   }
+  if (!has) throw new ApiError(422, "UNKNOWN_SYMBOL", `${symbol} was not found in the data source.`);
+  const info = await assetOrNull(ctx, symbol);
+  if (info && !info.active) throw new ApiError(422, "UNKNOWN_SYMBOL", `${symbol} is no longer traded (delisted).`);
+  return info;
+}
+
+export interface LookupResult { symbol: string; found: boolean; name?: string; exchange?: string; kind?: "stock" | "fund"; reason?: string }
+
+/**
+ * The Add form's check: does the symbol have prices, and what is it called? 2 calls at most.
+ * When the symbol is already on the watchlist without a name, the name is saved (fills in older stocks).
+ */
+export async function lookupSymbol(ctx: Ctx, symbolInput: unknown): Promise<LookupResult> {
+  const symbol = validateSymbol(symbolInput);
+  let info: AssetInfo | null | undefined;
+  try {
+    info = await verifySymbolExists(ctx, symbol);
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 422) return { symbol, found: false, reason: e.message };
+    throw e;
+  }
+  const existing = (await ctx.store.listStocks()).find((s) => s.symbol === symbol);
+  if (existing && info?.name && existing.name !== info.name) await ctx.store.putStock({ ...existing, name: info.name });
+  return { symbol, found: true, ...(info ? { name: info.name, exchange: info.exchange, kind: info.kind } : {}) };
 }
 
 export async function removeStock(ctx: Ctx, symbolInput: string): Promise<void> {

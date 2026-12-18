@@ -9,7 +9,7 @@ import { avgCumAt } from "../core/rules";
 import { MIN } from "../core/time";
 import { explainWhy } from "./why";
 import { startTestCycle } from "./testcycle";
-import { setPausedAll, applyAck, chooseSplit, removeStock, saveStock, setMute } from "./actions";
+import { setPausedAll, applyAck, chooseSplit, lookupSymbol, removeStock, saveStock, setMute } from "./actions";
 import { authenticate } from "./auth";
 import { APP_VERSION, type Ctx } from "./env";
 import { errorResponse, json, readJson, text } from "./http";
@@ -50,6 +50,11 @@ async function route(request: Request, ctx: Ctx, url: URL): Promise<Response> {
     const missing = snap.stocks.some((s) => !snap.market.some((x) => x.symbol === s.symbol));
     const lastSession = missing && ms.status === "CLOSED" ? (await ctx.store.lastSessionMarket(date)).map(({ symbol, date: d, last, open, dayHigh, dayLow, cumVolume, prev, w52, dayPrices }) => ({ symbol, date: d, last, open, dayHigh, dayLow, cumVolume, prev, w52, dayPrices })) : [];
     return json({ version: APP_VERSION, serverTimeMs: now, date, maxStocks: MAX_STOCKS, ...snap, market, lastSession, splitDone, marketStatus: ms, pausedAll: snap.stocks.some((s) => s.enabled) && snap.stocks.filter((s) => s.enabled).every((s) => s.paused) });
+  }
+
+  if (path === "/api/lookup") {
+    allow(m, "GET");
+    return json(await lookupSymbol(ctx, url.searchParams.get("symbol") ?? ""));
   }
 
   if (path === "/api/stocks") {
