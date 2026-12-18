@@ -90,3 +90,18 @@ console.log("lib-check ok");
 { const m = L.dayChartModel([[Date.parse("2026-11-24T14:30:00Z"), 10], [Date.parse("2026-11-24T17:00:00Z"), 9]], 11, Date.parse("2026-11-24T18:00:00Z"), 10, "2026-11-24");
   assert.ok(m && m.path.startsWith("M0 ") && m.up === true && m.base > 0 && m.base < 32);
   assert.equal(L.dayChartModel([], NaN, NaN, 10, "2026-11-24"), null); }
+
+// 30-day candles and the bought price
+{ const days = [["2026-11-20", 1, 1.2, 0.9, 1.1], ["2026-11-23", 1.1, 1.15, 0.95, 1.0]];
+  const m = L.candleModel(days, { date: "2026-11-24", o: 1.0, h: 1.3, l: 0.98, c: 1.25 }, 0.5);
+  assert.equal(m.n, 3); assert.ok(m.lastLive); assert.equal(m.candles[0].up, true); assert.equal(m.candles[1].up, false);
+  assert.ok(m.buyY > m.candles[0].yl, "bought line below every candle stays inside the chart"); assert.ok(m.buyY <= 113);
+  assert.equal(L.candleModel(days, { date: "2026-11-23", o: 1, h: 1, l: 1, c: 1 }, undefined).n, 2, "same-day row is not added twice");
+  assert.equal(L.candleModel([days[0]], null, 1), null); }
+{ const base = { editing: false, symbol: "NVDA", on: true, low: { mode: "dollar", text: "" }, high: { mode: "dollar", text: "" }, vol: { mode: "multiple", text: "2" } };
+  assert.equal(L.checkStockForm({ ...base, bought: "$0,65" }).body.boughtPrice, 0.65);
+  assert.match(L.checkStockForm({ ...base, bought: "abc" }).err, /Bought price/);
+  const ed = { ...base, editing: true, existing: { symbol: "NVDA", volume: { mode: "multiple", value: 2 }, boughtPrice: 0.65 } };
+  assert.equal(L.checkStockForm({ ...ed, bought: "0.65" }).changed, false);
+  assert.deepEqual(L.checkStockForm({ ...ed, bought: "" }).body, { boughtPrice: null }); }
+console.log("candles ok");

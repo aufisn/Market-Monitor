@@ -115,7 +115,7 @@ export function validateSettings(v: unknown, base: Settings = DEFAULT_SETTINGS):
   return { ...base, ...validateSettingsPartial(v) };
 }
 
-const STOCK_KEYS = ["symbol", "enabled", "high", "low", "volume", "range52", "fast", "averages", "news", "mutedUntilMs", "paused", "notes", "overrides"] as const;
+const STOCK_KEYS = ["symbol", "enabled", "high", "low", "volume", "range52", "fast", "averages", "news", "mutedUntilMs", "paused", "notes", "boughtPrice", "overrides"] as const;
 
 /**
  * Merge a patch onto `existing` (or build new) and validate. `null` clears an
@@ -171,6 +171,14 @@ export function validateStockInput(body: unknown, existing?: StockConfig, opts: 
     if (body.notes === null || body.notes === "") delete out.notes;
     else if (typeof body.notes !== "string" || body.notes.length > 200) bad("notes", "must be text of at most 200 characters");
     else out.notes = body.notes.replace(/[\u0000-\u001f\u007f]/g, " ");
+  }
+  if (body.boughtPrice !== undefined) {
+    if (body.boughtPrice === null || body.boughtPrice === "") delete out.boughtPrice;
+    else {
+      const n = finite(body.boughtPrice, "boughtPrice");
+      if (!(n > 0) || n > 1e6) bad("boughtPrice", "must be a price above 0");
+      out.boughtPrice = Math.round(n * 1e4) / 1e4;
+    }
   }
   if (body.overrides !== undefined) {
     if (body.overrides === null) delete out.overrides;

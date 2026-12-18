@@ -232,6 +232,35 @@ export function dayChartModel(points, last, lastT, prev, date, w = 100, hgt = 32
     up: Number.isFinite(prev) ? pts[pts.length - 1][1] >= prev : null,
   };
 }
+/** 30-day candlestick geometry. days: [[date,o,h,l,c], ...] oldest first; cur: today's {date,o,h,l,c} (added when newer);
+    buy: optional bought price, always kept inside the chart. Box W x H with plot from x0..x1, y0..y1. Null when fewer than 2 candles. */
+export function candleModel(days, cur, buy, box = { W: 340, H: 128, x0: 6, x1: 296, y0: 6, y1: 113 }) {
+  const ok = (d) => Array.isArray(d) && d.length >= 5 && [1, 2, 3, 4].every((i) => Number.isFinite(d[i]) && d[i] > 0);
+  const bars = (days || []).filter(ok).map((d) => ({ date: d[0], o: d[1], h: d[2], l: d[3], c: d[4] }));
+  const last = bars[bars.length - 1];
+  if (cur && Number.isFinite(cur.o) && Number.isFinite(cur.c) && (!last || String(cur.date) > String(last.date))) {
+    const h = Math.max(cur.o, cur.c, Number.isFinite(cur.h) ? cur.h : -Infinity), l = Math.min(cur.o, cur.c, Number.isFinite(cur.l) ? cur.l : Infinity);
+    bars.push({ date: cur.date, o: cur.o, h, l, c: cur.c, live: true });
+  }
+  if (bars.length > 30) bars.splice(0, bars.length - 30);
+  if (bars.length < 2) return null;
+  const hasBuy = Number.isFinite(buy) && buy > 0;
+  let hi0 = Math.max(...bars.map((b) => b.h)), lo0 = Math.min(...bars.map((b) => b.l));
+  if (hasBuy) { hi0 = Math.max(hi0, buy); lo0 = Math.min(lo0, buy); }
+  if (hi0 - lo0 < 1e-9) { hi0 += 0.5; lo0 -= 0.5; }
+  const pad = (hi0 - lo0) * 0.06, hi = hi0 + pad, lo = lo0 - pad;
+  const Y = (p) => box.y0 + ((hi - p) / (hi - lo)) * (box.y1 - box.y0);
+  const step = (box.x1 - box.x0) / 30, bw = Math.max(2.5, step * 0.62);
+  const off = 30 - bars.length; // fewer than 30 days: candles sit on the right, today at the edge
+  const r = (n) => Math.round(n * 10) / 10;
+  const candles = bars.map((b, i) => {
+    const x = box.x0 + step * (off + i) + step / 2;
+    return { x: r(x), w: r(bw), up: b.c >= b.o, yh: r(Y(b.h)), yl: r(Y(b.l)), yt: r(Y(Math.max(b.o, b.c))), hgt: r(Math.max(1.2, Math.abs(Y(b.o) - Y(b.c)))), live: !!b.live, date: b.date };
+  });
+  const grid = [0, 1, 2].map((k) => { const p = lo0 + ((hi0 - lo0) * k) / 2; return { p, y: r(Y(p)) }; });
+  const buyY = hasBuy ? r(Y(buy)) : null;
+  return { candles, grid: grid.map((g) => ({ ...g, label: buyY === null || Math.abs(g.y - buyY) > 14 })), buyY, first: bars[0].date, mid: bars[Math.floor(bars.length / 2)].date, lastLive: !!bars[bars.length - 1].live, upDays: bars.filter((b) => b.c >= b.o).length, n: bars.length };
+}
 /** "Mon 30 Nov" from YYYY-MM-DD. */
 export function dayLabel(d) {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d || "");
@@ -327,7 +356,7 @@ export function buildVM(stock, market, rules, settings, nowMs, marketOpen, flags
 
   const fr = freshness(ageS, marketOpen, flags.offline, flags.pollFresh);
   return {
-    sym: stock.symbol, stock, status, near, dayPrices: market?.dayPrices, date: market?.date, sessionDate: flags.lastSession ? market?.date : undefined, muted, paused, pausedAll: !!flags.pausedAll, notes: stock.notes || "",
+    sym: stock.symbol, stock, status, near, days: market?.w52?.days, bought: Number.isFinite(stock.boughtPrice) && stock.boughtPrice > 0 ? stock.boughtPrice : undefined, dayPrices: market?.dayPrices, date: market?.date, sessionDate: flags.lastSession ? market?.date : undefined, muted, paused, pausedAll: !!flags.pausedAll, notes: stock.notes || "",
     last, lastT, ageS, fresh: fr, prev, open: market?.open, dayHigh: market?.dayHigh, dayLow: market?.dayLow, cumVolume: market?.cumVolume,
     high: hi, low: lo, hiP, loP, vol: stock.volume, range52: !!stock.range52, w52: market?.w52,
     fast: stock.fast, averages: !!stock.averages, news: !!stock.news, split: upcomingSplit(market?.splits, market?.date || ""),
@@ -517,6 +546,10 @@ export function checkStockForm(f) {
   if (fastOn && !(fastPct >= 0.5 && fastPct <= 50)) fail("fast", "Fast move: type a percent between 0.5 and 50.");
   if (fastOn && !FAST_MINUTES.includes(fastMin)) fail("fast", "Fast move: choose 5, 10, 15 or 30 minutes.");
   if (low.state !== "ok" && high.state !== "ok" && vol.state !== "ok" && !f.range52 && !fastOn && !f.averages) fail("low", "Set at least one alert: LOW, HIGH, Volume or one of More alerts.");
+  // My holding: optional bought price, display only
+  const bText = String(f.bought ?? "").trim().replace(",", ".").replace(/^\$/, "");
+  const bought = bText === "" ? null : Number(bText);
+  if (bought !== null && !(Number.isFinite(bought) && bought > 0 && bought <= 1e6)) fail("bought", "Bought price: type a price above 0, for example 0.65.");
   if (out.err) return out;
   const th = (r) => (r.state === "ok" ? { mode: r.mode, value: r.value } : null);
   const notes = (f.notes || "").trim();
@@ -530,6 +563,7 @@ export function checkStockForm(f) {
     if (f.averages) body.averages = true;
     if (f.news) body.news = true;
     if (notes) body.notes = notes;
+    if (bought !== null) body.boughtPrice = bought;
     if (!f.on) body.paused = true;
     out.body = body; out.changed = true;
     return out;
@@ -546,6 +580,7 @@ export function checkStockForm(f) {
   if (!!f.averages !== !!ex.averages) body.averages = !!f.averages;
   if (!!f.news !== !!ex.news) body.news = !!f.news;
   if (notes !== (ex.notes || "")) body.notes = notes || null;
+  if ((bought ?? null) !== (ex.boughtPrice ?? null)) body.boughtPrice = bought;
   if (f.on === !!ex.paused) body.paused = !f.on;
   out.body = body; out.changed = Object.keys(body).length > 0;
   return out;

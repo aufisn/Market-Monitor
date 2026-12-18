@@ -130,6 +130,8 @@ export interface StockConfig {
   mutedUntilMs?: number;
   paused?: boolean;
   notes?: string;
+  /** Optional: the user's own purchase price per share. Display only (dashed line on the 30-day chart); never used for alerts. */
+  boughtPrice?: number;
   overrides?: Partial<Settings>;
 }
 
@@ -230,6 +232,8 @@ export interface YearRange {
   ma200?: number;
   /** Close of the session before `date` (decides which way an average crossing counts). */
   lastClose?: number;
+  /** The last DAILY_CANDLES official daily bars before `date`, oldest first: [date, open, high, low, close] (dashboard candlestick chart). */
+  days?: [TradingDate, number, number, number, number][];
 }
 
 export interface Baseline {

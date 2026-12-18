@@ -52,3 +52,19 @@ describe("last session on the dashboard", () => {
     expect((await state(BEFORE_OPEN)).lastSession).toEqual([]);
   });
 });
+
+describe("bought price (my holding)", () => {
+  const put = (body: unknown) => handleFetch(new Request("https://x.example/api/stocks/AAPL", {
+    method: "PUT", headers: { authorization: `Bearer ${CODE}`, "cf-connecting-ip": "1.1.1.1", "content-type": "application/json" }, body: JSON.stringify(body),
+  }), env(), { fetch: f, now: () => BEFORE_OPEN, sleep: async () => {} });
+  const stock = async () => ((await (await api(BEFORE_OPEN, "/api/stocks")).json()) as { stocks: Record<string, unknown>[] }).stocks[0]!;
+  it("is saved, rounded, rejected when not a price, and cleared with null", async () => {
+    expect((await put({ boughtPrice: 0.654321 })).status).toBe(200);
+    expect((await stock()).boughtPrice).toBe(0.6543);
+    expect((await put({ boughtPrice: -1 })).status).toBe(400);
+    expect((await put({ boughtPrice: "x" })).status).toBe(400);
+    expect((await stock()).boughtPrice).toBe(0.6543);
+    expect((await put({ boughtPrice: null })).status).toBe(200);
+    expect((await stock())).not.toHaveProperty("boughtPrice");
+  });
+});

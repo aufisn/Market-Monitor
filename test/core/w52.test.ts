@@ -98,3 +98,14 @@ describe("52-week range", () => {
     expect(s!.newLow52).toBeUndefined();
   });
 });
+
+describe("daily candles for the card chart", () => {
+  it("keeps the last 30 bars before the date, oldest first", () => {
+    const r = buildYearRange(D, [...year(), day(D, 200, 1)]);
+    expect(r.days).toHaveLength(30);
+    expect(r.days![29]![0]).toBe(addDays(D, -1));
+    expect(r.days![0]![0] < r.days![29]![0]).toBe(true);
+    expect(r.days![29]!.slice(1)).toEqual([100, 105, 95, 100]);
+    expect(buildYearRange(D, []).days).toBeUndefined();
+  });
+});

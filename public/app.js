@@ -361,6 +361,42 @@ function dayChart(v) {
     el("path", { d: m.path, class: "dl down", "clip-path": "url(#" + id + "b)", "vector-effect": "non-scaling-stroke" }));
   return svg;
 }
+/** Last 30 trading days as candlesticks (official daily prices, today live), with a dashed line at the bought price. */
+function candleChart(v) {
+  const today = Number.isFinite(v.open) && Number.isFinite(v.last) ? { date: v.date, o: v.open, h: v.dayHigh, l: v.dayLow, c: v.last } : null;
+  const m = L.candleModel(v.days, today, v.bought);
+  if (!m) return h("div", { class: "dm cdl" }, h("div", { class: "cdlh" }, h("b", { text: "Last 30 trading days" })), h("p", { class: "sm", text: v.w52 ? "Not enough daily prices yet." : "Loading the daily prices ..." }));
+  const NS = "http://www.w3.org/2000/svg";
+  const el = (tag, at, txt) => { const e = document.createElementNS(NS, tag); for (const k in at) e.setAttribute(k, at[k]); if (txt != null) e.textContent = txt; return e; };
+  const W = 340, x1 = 296;
+  const fmt = (p) => p.toFixed(p < 1 ? 3 : 2);
+  const short = (d) => L.dayLabel(d).replace(/^\w+ /, "");
+  const svg = el("svg", { viewBox: "0 0 " + W + " 128", class: "cdls", role: "img",
+    "aria-label": "Last " + m.n + " trading days: " + m.upDays + " up, " + (m.n - m.upDays) + " down" + (v.bought ? ". Dashed line at your bought price $" + L.money(v.bought) : "") });
+  for (const g of m.grid) {
+    svg.append(el("line", { x1: 6, x2: x1, y1: g.y, y2: g.y, class: "gl" }));
+    if (g.label) svg.append(el("text", { x: x1 + 4, y: g.y + 3.5, class: "ax" }, fmt(g.p)));
+  }
+  for (const c of m.candles) {
+    const k = c.up ? "up" : "dn";
+    svg.append(el("line", { x1: c.x, x2: c.x, y1: c.yh, y2: c.yl, class: "wk " + k }),
+      el("rect", { x: Math.round((c.x - c.w / 2) * 10) / 10, y: c.yt, width: c.w, height: c.hgt, rx: 1, class: "bx " + k + (c.live ? " live" : "") }));
+  }
+  svg.append(el("text", { x: m.candles[0].x - 3, y: 125, class: "ax" }, short(m.first)),
+    el("text", { x: (6 + x1) / 2 - 12, y: 125, class: "ax" }, short(m.mid)),
+    el("text", { x: x1 - 26, y: 125, class: "ax" }, m.lastLive ? "Today" : short(m.candles[m.candles.length - 1].date)));
+  if (m.buyY !== null) {
+    svg.append(el("line", { x1: 6, x2: x1, y1: m.buyY, y2: m.buyY, class: "buy" }));
+    const g = el("g", { class: "buyl" });
+    g.append(el("rect", { x: x1 + 1, y: m.buyY - 7.5, width: W - x1 - 1, height: 15, rx: 3 }), el("text", { x: x1 + 4, y: m.buyY + 3.5 }, L.money(v.bought)));
+    svg.append(g);
+  }
+  return h("div", { class: "dm cdl" },
+    h("div", { class: "cdlh" }, h("b", { text: "Last " + m.n + " trading days" }), h("span", { class: "sm", text: m.lastLive ? "today live" : "official daily prices" })),
+    svg,
+    h("div", { class: "cdlk", "aria-hidden": "true" }, h("span", {}, h("i", { class: "k up" }), "Up day"), h("span", {}, h("i", { class: "k dn" }), "Down day"),
+      v.bought ? h("span", {}, h("i", { class: "k by" }), "Bought $" + L.money(v.bought)) : null));
+}
 function ageChip(v) {
   const el = h("span", { class: "chip f-" + v.fresh });
   const upd = () => {
@@ -479,7 +515,7 @@ function cardEl(v) {
         h("dl", { class: "rws dm" }, rw("Prev Close", dollars(v.prev)), rw("Open", dollars(v.open)), rw("Day high", dollars(v.dayHigh)), rw("Day low", dollars(v.dayLow))),
         h("dl", { class: "rws dm" }, rw("LOW alert", levelText(v.low, v.loP)), rw("HIGH alert", levelText(v.high, v.hiP)), rw("Volume alert", volAlertText(v)), rw("Volume now", L.compact(v.cumVolume))),
         h("div", {}, gblock, range52El(v), h("p", { class: "sm dm", text: volUsualText(v) }))),
-      moreChips(v), note];
+      candleChart(v), moreChips(v), note];
   } else {
     const hasVol = Number.isFinite(v.cumVolume);
     const shortM = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : L.compact(n));
@@ -496,7 +532,7 @@ function cardEl(v) {
         rw("LOW alert", lv(v.low, v.loP)), rw("HIGH alert", lv(v.high, v.hiP)),
         rw("Volume now", volNow), rw("Volume alert", volAl)),
       v.baseline?.status === "BUILDING" || v.baseline?.status === "NO_BASELINE" ? h("p", { class: "sm dm", text: "Usual-volume average: " + (v.baseline.status === "BUILDING" ? "building" : "not available yet") }) : null,
-      h("div", { class: "dm" }, distLine(v)), range52El(v), Number.isFinite(v.volAvgMultiple) ? h("p", { class: "sm dm", text: "Volume is " + v.volAvgMultiple.toFixed(1) + "x the usual at this time" }) : null, moreChips(v), note];
+      h("div", { class: "dm" }, distLine(v)), range52El(v), Number.isFinite(v.volAvgMultiple) ? h("p", { class: "sm dm", text: "Volume is " + v.volAvgMultiple.toFixed(1) + "x the usual at this time" }) : null, candleChart(v), moreChips(v), note];
   }
   return h("article", { class: "card cd st-" + v.status + " f-" + v.fresh + (v.paused ? " paused" : "") + (v.status === "CROSSED" ? " alert" : ""), "aria-label": v.sym }, body, cardActions(v));
 }
@@ -858,6 +894,7 @@ function stockSheet(sym) {
     const highU = sel("sfHighU", "HIGH unit", UNIT_OPTS, ex?.high?.mode || "dollar");
     const volU = sel("sfVolU", "Volume unit", [["multiple", "x usual at this time"], ["absolute", "shares"]], ex?.volume?.mode || "multiple");
     const noteIn = h("textarea", { class: "in ta", id: "sfNote", maxlength: "200", rows: "2", value: ex?.notes || "" });
+    const boughtIn = h("input", { class: "in", id: "sfBought", type: "text", inputmode: "decimal", autocomplete: "off", placeholder: "not owned", value: Number.isFinite(ex?.boughtPrice) ? String(ex.boughtPrice) : "", "aria-describedby": "sfBoughtH" });
     // "More alerts" (design step 7): folded; one switch and one line each; only Fast move has settings.
     const more = { range52: !!ex?.range52, fast: !!ex?.fast, averages: !!ex?.averages, news: !!ex?.news };
     const mkSw = (id, key, label) => {
@@ -891,7 +928,7 @@ function stockSheet(sym) {
     const no = h("button", { type: "button", class: "btn", text: "No, go back", onclick: () => { confirmBox.hidden = true; form.hidden = false; lowIn.focus(); } });
     const confirmBox = h("div", { class: "confirm", hidden: true, role: "alertdialog", "aria-labelledby": "cfT" }, h("h3", { id: "cfT", text: "This will alert immediately. Save?" }), cfP, h("div", { class: "dact" }, yes, no));
     let pending = null;
-    const read = () => ({ editing: !!v, existing: ex, symbol: symIn.value, on, low: { mode: lowU.value, text: lowIn.value }, high: { mode: highU.value, text: highIn.value }, vol: { mode: volU.value, text: volIn.value }, range52: more.range52, fast: { on: more.fast, pct: fastPct.value, minutes: fastMin.value }, averages: more.averages, news: more.news, notes: noteIn.value, prev: v?.prev, last: v?.last, cum: v?.cumVolume });
+    const read = () => ({ editing: !!v, existing: ex, symbol: symIn.value, on, low: { mode: lowU.value, text: lowIn.value }, high: { mode: highU.value, text: highIn.value }, vol: { mode: volU.value, text: volIn.value }, range52: more.range52, fast: { on: more.fast, pct: fastPct.value, minutes: fastMin.value }, averages: more.averages, news: more.news, notes: noteIn.value, bought: boughtIn.value, prev: v?.prev, last: v?.last, cum: v?.cumVolume });
     function calc() {
       const r = L.checkStockForm(read());
       const line = (el, res, none, ok) => { el.textContent = res.state === "ok" ? ok : res.state === "error" ? res.err : none; el.classList.toggle("bad", res.state === "error"); };
@@ -940,7 +977,7 @@ function stockSheet(sym) {
       if (r.err) {
         err.textContent = r.err;
         if (r.field === "fast") moreBox.open = true;
-        ({ symbol: symIn, low: lowIn, high: highIn, vol: volIn, fast: fastPct }[r.field] || symIn).focus();
+        ({ symbol: symIn, low: lowIn, high: highIn, vol: volIn, fast: fastPct, bought: boughtIn }[r.field] || symIn).focus();
         return;
       }
       if (v && !r.changed) { closeSheet(); toast("No changes to save."); return; }
@@ -951,6 +988,8 @@ function stockSheet(sym) {
       h("div", { class: "field" }, h("label", { for: "sfHigh", text: "HIGH alert (optional)" }), h("div", { class: "frow" }, highIn, highU), pvHigh),
       h("div", { class: "field" }, h("label", { for: "sfVol", text: "Volume alert (optional)" }), h("div", { class: "frow" }, volIn, volU), pvVol, pvNote),
       moreBox,
+      h("div", { class: "field hold" }, h("label", { for: "sfBought", text: "My holding: bought price per share ($), optional" }), boughtIn,
+        h("p", { class: "pv", id: "sfBoughtH", text: "Draws a dashed line on the 30-day chart. Never used for alerts. Leave empty if you don't own it." })),
       h("div", { class: "field" }, h("label", { for: "sfNote", text: "Note (optional)" }), noteIn),
       h("p", { class: "sm", text: "Set at least one of LOW, HIGH, Volume or More alerts. LOW must be below HIGH." + (v ? "" : " The symbol is checked with the data source.") }),
       err, h("div", { class: "dact" }, save, h("button", { type: "button", class: "btn", text: "Cancel", onclick: cancelSheet })));
