@@ -105,3 +105,27 @@ console.log("lib-check ok");
   assert.equal(L.checkStockForm({ ...ed, bought: "0.65" }).changed, false);
   assert.deepEqual(L.checkStockForm({ ...ed, bought: "" }).body, { boughtPrice: null }); }
 console.log("candles ok");
+
+// Σ WLX: equal-weight index, ETFs left out
+{ const d = (c1, c2, c3) => [["2026-11-20", 1, 1, 1, c1], ["2026-11-23", 1, 1, 1, c2], ["2026-11-24", 1, 1, 1, c3]];
+  const vms = [
+    { sym: "A", inIndex: true, changePct: 2, date: "2026-11-25", days: d(10, 11, 11), fresh: "fresh", ageS: 10 },
+    { sym: "B", inIndex: true, changePct: -1, date: "2026-11-25", days: d(20, 20, 18), fresh: "fresh", ageS: 400 },
+    { sym: "E", inIndex: false, changePct: 9, date: "2026-11-25", days: d(1, 2, 3) }];
+  const m = L.wlxModel(vms, true);
+  assert.equal(m.members, 2); assert.deepEqual(m.left, ["E"]);
+  assert.equal(m.todayPct, 0.5); assert.equal(m.upCount, 1); assert.equal(m.quietCount, 1);
+  assert.deepEqual(m.rows.map((r) => [r.sym, r.share]), [["A", 1], ["B", -0.5]]);
+  // 100 -> avg(+10%, 0%) = 105 -> avg(0%, -10%) = 99.75 -> today +0.5% = 100.24875
+  assert.ok(Math.abs(m.level - 100.24875) < 1e-9); assert.ok(m.chart.lastLive); assert.equal(m.chart.first, "2026-11-20");
+  const pre = L.wlxModel(vms.map((v) => ({ ...v, date: "2026-11-24" })), false);
+  assert.ok(Math.abs(pre.level - 99.75) < 1e-9, "no live step when the last session is already a daily bar"); assert.equal(pre.chart.lastLive, false); assert.equal(pre.quietCount, 0);
+  const sp = L.wlxModel([{ ...vms[0], split: { exDate: "2026-11-25" } }, vms[1]], true);
+  assert.equal(sp.todayPct, -1); assert.equal(sp.rows.find((r) => r.sym === "A").split, true);
+  const base = { editing: false, symbol: "XLE", on: true, low: { mode: "dollar", text: "" }, high: { mode: "dollar", text: "" }, vol: { mode: "multiple", text: "2" } };
+  assert.equal(L.checkStockForm({ ...base, wlx: false }).body.wlxOut, true);
+  assert.equal(L.checkStockForm({ ...base, wlx: true }).body.wlxOut, undefined);
+  const ed = { ...base, editing: true, existing: { symbol: "XLE", volume: { mode: "multiple", value: 2 } } };
+  assert.deepEqual(L.checkStockForm({ ...ed, wlx: false }).body, { wlxOut: true });
+  assert.deepEqual(L.checkStockForm({ ...ed, existing: { ...ed.existing, wlxOut: true }, wlx: true }).body, { wlxOut: false }); }
+console.log("wlx ok");

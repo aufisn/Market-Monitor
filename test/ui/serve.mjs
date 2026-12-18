@@ -33,7 +33,7 @@ const stocks = [
   mk("AMZN", { high: { mode: "dollar", value: 190 }, low: { mode: "dollar", value: 170 }, news: true }),
   mk("NVDA", { high: { mode: "dollar", value: 145 }, low: { mode: "dollar", value: 130 }, volume: { mode: "multiple", value: 2 }, range52: true }),
   mk("MSFT", { high: { mode: "dollar", value: 435 }, low: { mode: "dollar", value: 420 } }),
-  mk("XOM", { high: { mode: "dollar", value: 118 }, low: { mode: "dollar", value: 104 } }),
+  mk("XOM", { high: { mode: "dollar", value: 118 }, low: { mode: "dollar", value: 104 }, wlxOut: true }),
   mk("GOOGL", { high: { mode: "dollar", value: 185 }, low: { mode: "dollar", value: 165 } }),
   mk("PENNY", { low: { mode: "dollar", value: 0.38 }, high: { mode: "dollar", value: 0.5 }, boughtPrice: 0.425 }),
   mk("PLTR", { low: { mode: "dollar", value: 20 } }),
@@ -106,6 +106,7 @@ async function api(req, res, url) {
     for (const k of ["high", "low", "volume", "range52", "fast", "averages", "news"]) if (b[k] !== undefined) { if (b[k] === null || b[k] === false) delete next[k]; else next[k] = b[k]; }
     if (b.paused !== undefined) next.paused = b.paused;
     if (b.notes !== undefined) { if (b.notes === null || b.notes === "") delete next.notes; else next.notes = b.notes; }
+    if (b.wlxOut !== undefined) { if (b.wlxOut) next.wlxOut = true; else delete next.wlxOut; }
     if (sym === "PLTR" && b.paused !== undefined && scenario === "failswitch") return J(res, 500, { error: "INTERNAL", message: "Something went wrong on the server." });
     const prev = px[sym]?.[1], last = px[sym]?.[0];
     const hi = resolve(next.high, prev), lo = resolve(next.low, prev);

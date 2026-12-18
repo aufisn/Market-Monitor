@@ -67,4 +67,11 @@ describe("bought price (my holding)", () => {
     expect((await put({ boughtPrice: null })).status).toBe(200);
     expect((await stock())).not.toHaveProperty("boughtPrice");
   });
+  it("saves the WLX switch (left out = true) and clears it with false", async () => {
+    expect((await put({ wlxOut: true })).status).toBe(200);
+    expect((await stock()).wlxOut).toBe(true);
+    expect((await put({ wlxOut: "yes" })).status).toBe(400);
+    expect((await put({ wlxOut: false })).status).toBe(200);
+    expect((await stock())).not.toHaveProperty("wlxOut");
+  });
 });

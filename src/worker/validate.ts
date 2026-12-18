@@ -115,7 +115,7 @@ export function validateSettings(v: unknown, base: Settings = DEFAULT_SETTINGS):
   return { ...base, ...validateSettingsPartial(v) };
 }
 
-const STOCK_KEYS = ["symbol", "enabled", "high", "low", "volume", "range52", "fast", "averages", "news", "mutedUntilMs", "paused", "notes", "boughtPrice", "overrides"] as const;
+const STOCK_KEYS = ["symbol", "enabled", "high", "low", "volume", "range52", "fast", "averages", "news", "mutedUntilMs", "paused", "notes", "boughtPrice", "wlxOut", "overrides"] as const;
 
 /**
  * Merge a patch onto `existing` (or build new) and validate. `null` clears an
@@ -145,7 +145,7 @@ export function validateStockInput(body: unknown, existing?: StockConfig, opts: 
     else if (body.range52 === true) out.range52 = true;
     else bad("range52", "must be true or false");
   }
-  for (const k of ["averages", "news"] as const) {
+  for (const k of ["averages", "news", "wlxOut"] as const) {
     if (body[k] === undefined) continue;
     if (body[k] === null || body[k] === false) delete out[k];
     else if (body[k] === true) out[k] = true;

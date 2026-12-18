@@ -132,6 +132,8 @@ export interface StockConfig {
   notes?: string;
   /** Optional: the user's own purchase price per share. Display only (dashed line on the 30-day chart); never used for alerts. */
   boughtPrice?: number;
+  /** Optional: true leaves this stock out of the dashboard's Σ WLX index (for example an ETF). Display only. */
+  wlxOut?: boolean;
   overrides?: Partial<Settings>;
 }
 

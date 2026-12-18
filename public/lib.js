@@ -261,6 +261,63 @@ export function candleModel(days, cur, buy, box = { W: 340, H: 128, x0: 6, x1: 2
   const buyY = hasBuy ? r(Y(buy)) : null;
   return { candles, grid: grid.map((g) => ({ ...g, label: buyY === null || Math.abs(g.y - buyY) > 14 })), buyY, first: bars[0].date, mid: bars[Math.floor(bars.length / 2)].date, lastLive: !!bars[bars.length - 1].live, upDays: bars.filter((b) => b.c >= b.o).length, n: bars.length };
 }
+/**
+ * Σ WLX: the user's own equal-weight index of the stocks marked "count in WLX" (display only, no amounts).
+ * Today: the average of each member's move against its Prev Close. History: the average daily close-to-close move
+ * over the stored official daily bars, chained from 100, plus today's live step at the end.
+ */
+export function wlxModel(vms, marketOpen, box = { W: 340, H: 150, x0: 6, x1: 296, y0: 14, y1: 128 }) {
+  const all = vms || [];
+  const members = all.filter((v) => v.inIndex !== false);
+  const left = all.filter((v) => v.inIndex === false).map((v) => v.sym);
+  const rows = [];
+  for (const v of members) {
+    const splitToday = !!v.split && !!v.date && v.split.exDate === v.date;
+    const pct = Number.isFinite(v.changePct) && !splitToday ? v.changePct : NaN;
+    const quiet = marketOpen && (v.fresh === "none" || v.fresh === "offline" || (Number.isFinite(v.ageS) && v.ageS > FRESH_RED_S));
+    rows.push({ sym: v.sym, pct, quiet, split: splitToday });
+  }
+  const live = rows.filter((r) => Number.isFinite(r.pct));
+  const n = live.length;
+  const todayPct = n ? live.reduce((a, r) => a + r.pct, 0) / n : NaN;
+  for (const r of rows) r.share = Number.isFinite(r.pct) && n ? r.pct / n : NaN;
+  rows.sort((a, b) => (Number.isFinite(b.pct) ? b.pct : -Infinity) - (Number.isFinite(a.pct) ? a.pct : -Infinity));
+  // history: one close per member per date, from the official daily bars
+  const closes = new Map(); const dates = new Set();
+  for (const v of members) {
+    const m = new Map();
+    for (const d of v.days || []) if (Array.isArray(d) && typeof d[0] === "string" && Number.isFinite(d[4]) && d[4] > 0) { m.set(d[0], d[4]); dates.add(d[0]); }
+    closes.set(v.sym, m);
+  }
+  const ds = [...dates].sort().slice(-30);
+  const pts = ds.length ? [{ date: ds[0], v: 100 }] : [];
+  for (let i = 1; i < ds.length; i++) {
+    const rs = [];
+    for (const m of closes.values()) { const a = m.get(ds[i - 1]), b = m.get(ds[i]); if (a && b) rs.push(b / a - 1); }
+    const avg = rs.length ? rs.reduce((x, y) => x + y, 0) / rs.length : 0;
+    pts.push({ date: ds[i], v: pts[i - 1].v * (1 + avg) });
+  }
+  const today = members.map((v) => v.date).filter(Boolean).sort().pop();
+  if (Number.isFinite(todayPct) && today && (!pts.length || today > pts[pts.length - 1].date)) {
+    if (!pts.length) pts.push({ date: "", v: 100 });
+    pts.push({ date: today, v: pts[pts.length - 1].v * (1 + todayPct / 100), live: true });
+  }
+  const level = pts.length ? pts[pts.length - 1].v : NaN;
+  let chart = null;
+  if (pts.length >= 2) {
+    let hi = Math.max(100, ...pts.map((p) => p.v)), lo = Math.min(100, ...pts.map((p) => p.v));
+    if (hi - lo < 1e-9) { hi += 0.5; lo -= 0.5; }
+    const pad = (hi - lo) * 0.06; hi += pad; lo -= pad;
+    const Y = (p) => box.y0 + ((hi - p) / (hi - lo)) * (box.y1 - box.y0);
+    const step = (box.x1 - box.x0) / 29, off = 30 - pts.length;
+    const rr = (x) => Math.round(x * 10) / 10;
+    const xy = pts.map((p, i) => [rr(box.x0 + step * Math.max(0, off + i)), rr(Y(p.v))]);
+    const y100 = rr(Y(100));
+    const ext = [hi - pad, lo + pad].map((p) => ({ p, y: rr(Y(p)) })).filter((g) => Math.abs(g.y - y100) > 12 && Math.abs(g.y - xy[xy.length - 1][1]) > 14);
+    chart = { path: xy.map((q, i) => (i ? "L" : "M") + q[0] + " " + q[1]).join(" "), end: xy[xy.length - 1], y100, labels: ext, first: pts[0].date || pts[1].date, mid: pts[Math.floor(pts.length / 2)].date, last: pts[pts.length - 1].date, lastLive: !!pts[pts.length - 1].live, up: level >= 100 };
+  }
+  return { members: members.length, counted: n, left, rows, todayPct, level, chart, upCount: live.filter((r) => r.pct > 0).length, quietCount: rows.filter((r) => r.quiet).length };
+}
 /** "Mon 30 Nov" from YYYY-MM-DD. */
 export function dayLabel(d) {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d || "");
@@ -356,7 +413,7 @@ export function buildVM(stock, market, rules, settings, nowMs, marketOpen, flags
 
   const fr = freshness(ageS, marketOpen, flags.offline, flags.pollFresh);
   return {
-    sym: stock.symbol, stock, status, near, days: market?.w52?.days, bought: Number.isFinite(stock.boughtPrice) && stock.boughtPrice > 0 ? stock.boughtPrice : undefined, dayPrices: market?.dayPrices, date: market?.date, sessionDate: flags.lastSession ? market?.date : undefined, muted, paused, pausedAll: !!flags.pausedAll, notes: stock.notes || "",
+    sym: stock.symbol, stock, status, near, inIndex: !stock.wlxOut, days: market?.w52?.days, bought: Number.isFinite(stock.boughtPrice) && stock.boughtPrice > 0 ? stock.boughtPrice : undefined, dayPrices: market?.dayPrices, date: market?.date, sessionDate: flags.lastSession ? market?.date : undefined, muted, paused, pausedAll: !!flags.pausedAll, notes: stock.notes || "",
     last, lastT, ageS, fresh: fr, prev, open: market?.open, dayHigh: market?.dayHigh, dayLow: market?.dayLow, cumVolume: market?.cumVolume,
     high: hi, low: lo, hiP, loP, vol: stock.volume, range52: !!stock.range52, w52: market?.w52,
     fast: stock.fast, averages: !!stock.averages, news: !!stock.news, split: upcomingSplit(market?.splits, market?.date || ""),
@@ -564,6 +621,7 @@ export function checkStockForm(f) {
     if (f.news) body.news = true;
     if (notes) body.notes = notes;
     if (bought !== null) body.boughtPrice = bought;
+    if (f.wlx === false) body.wlxOut = true;
     if (!f.on) body.paused = true;
     out.body = body; out.changed = true;
     return out;
@@ -581,6 +639,7 @@ export function checkStockForm(f) {
   if (!!f.news !== !!ex.news) body.news = !!f.news;
   if (notes !== (ex.notes || "")) body.notes = notes || null;
   if ((bought ?? null) !== (ex.boughtPrice ?? null)) body.boughtPrice = bought;
+  if ((f.wlx === false) !== !!ex.wlxOut) body.wlxOut = f.wlx === false;
   if (f.on === !!ex.paused) body.paused = !f.on;
   out.body = body; out.changed = Object.keys(body).length > 0;
   return out;

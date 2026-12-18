@@ -58,7 +58,7 @@ const S = {
   settings: null,
   log: { rows: [], more: false, loading: false, error: "", kind: "", symbol: "" },
   hist: { rows: [], error: "" },
-  stack: { order: [], focus: "", crossed: null, banners: new Set() },
+  stack: { order: [], focus: "", crossed: null, banners: new Set(), wlx: false },
   stackApi: null,
   canDisableAll: false,
   pend: new Map(),
@@ -537,6 +537,44 @@ function cardEl(v) {
   return h("article", { class: "card cd st-" + v.status + " f-" + v.fresh + (v.paused ? " paused" : "") + (v.status === "CROSSED" ? " alert" : ""), "aria-label": v.sym }, body, cardActions(v));
 }
 
+/* Σ WLX: the user's own equal-weight index, shown in place of the stock card (display only) */
+function wlxEl(m, open) {
+  const pct = (x) => (Number.isFinite(x) ? L.signed(x) + "%" : "\u2014");
+  const cls = (x) => (Number.isFinite(x) ? (x > 0 ? "up" : x < 0 ? "down" : "") : "");
+  const head = h("div", { class: "ctop" }, h("h3", { text: "\u03a3 WLX" }),
+    h("div", { class: "pr dm" }, h("span", { class: "big num", text: Number.isFinite(m.level) ? m.level.toFixed(2) : "\u2014" }), h("span", { class: "chg num " + cls(m.todayPct), text: (m.todayPct > 0 ? "\u25b2 " : m.todayPct < 0 ? "\u25bc " : "") + pct(m.todayPct) + (open ? " today" : " last session") })));
+  const sub = h("p", { class: "sm dm", text: "My index: " + m.members + " stock" + (m.members === 1 ? "" : "s") + ", equal weight" + (m.left.length ? " \u00b7 left out: " + m.left.join(", ") : "") + (open ? " \u00b7 " + m.upCount + " of " + m.counted + " up" : "") });
+  let chart = h("p", { class: "sm dm", text: "Loading the daily prices \u2026" });
+  const c = m.chart;
+  if (c) {
+    const NS = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("viewBox", "0 0 340 150"); svg.setAttribute("class", "wlxsvg"); svg.setAttribute("role", "img");
+    svg.setAttribute("aria-label", "WLX over the last 30 trading days, now " + m.level.toFixed(2) + ", started at 100");
+    const xl = (d, x, anchor) => '<text x="' + x + '" y="146" text-anchor="' + anchor + '" class="ax">' + (d === "today" ? "Today" : L.dayLabel(d).slice(4)) + "</text>";
+    svg.innerHTML =
+      '<line x1="6" x2="296" y1="' + c.y100 + '" y2="' + c.y100 + '" class="base"/>' +
+      '<text x="300" y="' + (c.y100 + 4) + '" class="ax">100</text>' +
+      c.labels.map((g) => '<text x="300" y="' + (g.y + 4) + '" class="ax">' + g.p.toFixed(1) + "</text>").join("") +
+      '<path d="' + c.path + '" class="ln ' + (c.up ? "up" : "down") + '"/>' +
+      '<circle cx="' + c.end[0] + '" cy="' + c.end[1] + '" r="3.5" class="pt ' + (c.up ? "up" : "down") + '"/>' +
+      '<text x="' + Math.min(c.end[0], 290) + '" y="' + Math.max(10, c.end[1] - 7) + '" text-anchor="end" class="lv ' + (c.up ? "up" : "down") + '">' + m.level.toFixed(2) + "</text>" +
+      xl(c.first, 6, "start") + xl(c.mid, 151, "middle") + xl(c.lastLive ? "today" : c.last, 296, "end");
+    chart = h("div", { class: "cdl" }, h("div", { class: "cdlh" }, h("b", { text: "Last 30 trading days" }), h("span", { class: "sm", text: c.lastLive ? "today live" : "" })), svg);
+  }
+  const maxAbs = Math.max(0.01, ...m.rows.map((r) => (Number.isFinite(r.share) ? Math.abs(r.share) : 0)));
+  const rows = m.rows.map((r) => h("tr", {},
+    h("td", { class: "sy" }, r.sym, r.quiet ? h("span", { class: "q", title: "No IEX trade for over 5 minutes", text: " \u25cc" }) : null),
+    h("td", { class: "num r " + cls(r.pct), text: r.split ? "split day" : pct(r.pct) }),
+    h("td", { class: "bar" }, Number.isFinite(r.share) ? (() => { const b = h("span", { class: "b " + cls(r.pct) }); b.style.width = Math.round((Math.abs(r.share) / maxAbs) * 100) + "%"; return b; })() : null),
+    h("td", { class: "num r " + cls(r.share), text: Number.isFinite(r.share) ? (r.share >= 0 ? "+" : "") + r.share.toFixed(2) : "\u2014" })));
+  rows.push(h("tr", { class: "tot" }, h("td", { text: "WLX" }), h("td", { class: "num r " + cls(m.todayPct), text: pct(m.todayPct) }), h("td", {}), h("td", { class: "num r " + cls(m.todayPct), text: Number.isFinite(m.todayPct) ? (m.todayPct >= 0 ? "+" : "") + m.todayPct.toFixed(2) : "\u2014" })));
+  return h("article", { class: "card cd wlxc", "aria-label": "WLX index" }, head, sub, chart,
+    h("div", { class: "cdlh" }, h("b", { text: open ? "Today, stock by stock" : "Last session, stock by stock" }), h("span", { class: "sm", text: "share of the move" })),
+    h("table", { class: "wlxt" }, h("tbody", {}, rows)),
+    h("p", { class: "sm dm", text: "Each counted stock is an equal share." + (m.quietCount ? " \u25cc = no IEX trade for over 5 min; its last trade is used." : "") + " Display only: no amounts, no profit or loss. Choose which stocks count in each stock's Edit screen." }));
+}
+
 async function toggleAlerts(sym) {
   const v = getVM(sym);
   if (!v || S.pend.has(sym)) return;
@@ -572,7 +610,11 @@ function watchlistTab(root) {
   const stage = h("div", { class: "stage", role: "group", "aria-roledescription": "carousel", "aria-label": "Watchlist cards. Swipe sideways or use the left and right arrow keys." });
   const empty = h("div", { class: "panel empty", hidden: true }, h("p", { text: "No stocks yet. Add one to start watching it." }));
   const say = h("p", { class: "sr", "aria-live": "polite" });
-  put(root, h("div", { class: "toolbar" }, addBtn, ackAll, more, info), noteMarket, noteOff, banners, empty, strip, stage, say);
+  const wlxSep = h("span", { class: "wlxsep", "aria-hidden": "true" });
+  const wlxBtn = h("button", { type: "button", class: "chipb wlx", "data-fk": "wlx", onclick: () => showWlx() }, h("span", { text: "\u03a3 WLX" }), h("small", { class: "num" }));
+  const wlxBox = h("div", { class: "stage wlxstage", hidden: true });
+  put(root, h("div", { class: "toolbar" }, addBtn, ackAll, more, info), noteMarket, noteOff, banners, empty, strip, stage, wlxBox, say);
+  let wlxSig = "";
   let drag = null; // { id, x0, y0, axis, dx }
 
   const idx = () => st.order.indexOf(st.focus);
@@ -606,17 +648,41 @@ function watchlistTab(root) {
       if (strip.children[k] !== c.btn) strip.insertBefore(c.btn, strip.children[k] || null);
       const v = byS.get(sym);
       const alert = v?.status === "CROSSED";
-      c.btn.classList.toggle("on", sym === st.focus);
+      c.btn.classList.toggle("on", !st.wlx && sym === st.focus);
       c.btn.classList.toggle("off", !!v?.paused);
       // stalled: market open but no new trade for over 5 minutes (or no connection) -> light grey, whatever the move
       const stalled = marketNow().open && !!v && (v.fresh === "offline" || v.fresh === "none" || (Number.isFinite(v.ageS) && v.ageS > L.FRESH_RED_S));
       const mv = stalled ? "stalled" : marketNow().open && Number.isFinite(v?.changePct) ? (v.changePct > 0 ? "up" : v.changePct < 0 ? "down" : "") : "";
       c.btn.classList.toggle("up", mv === "up"); c.btn.classList.toggle("down", mv === "down"); c.btn.classList.toggle("stalled", mv === "stalled");
-      if (sym === st.focus) c.btn.setAttribute("aria-current", "true"); else c.btn.removeAttribute("aria-current");
+      if (!st.wlx && sym === st.focus) c.btn.setAttribute("aria-current", "true"); else c.btn.removeAttribute("aria-current");
       c.dot.hidden = !alert;
       if (sym === st.focus && !c.shown) { c.shown = true; c.btn.scrollIntoView({ inline: "nearest", block: "nearest" }); } else if (sym !== st.focus) c.shown = false;
       c.sr.textContent = (mv === "stalled" ? ", no new trade for over 5 minutes" : mv ? (mv === "up" ? ", up " : ", down ") + L.signed(v.changePct) + "% today" : "") + (alert ? ", alert active" : "") + (v?.paused ? ", alerts off" : "");
     });
+    if (strip.lastElementChild !== wlxBtn || wlxBtn.previousElementSibling !== wlxSep) strip.append(wlxSep, wlxBtn);
+    const m = L.wlxModel([...byS.values()], marketNow().open), open = marketNow().open;
+    wlxBtn.querySelector("small").textContent = Number.isFinite(m.todayPct) ? " " + L.signed(m.todayPct) + "%" : "";
+    wlxBtn.classList.toggle("on", st.wlx);
+    wlxBtn.classList.toggle("up", open && m.todayPct > 0); wlxBtn.classList.toggle("down", open && m.todayPct < 0);
+    if (st.wlx) wlxBtn.setAttribute("aria-current", "true"); else wlxBtn.removeAttribute("aria-current");
+    wlxBtn.setAttribute("aria-label", "WLX, my index" + (Number.isFinite(m.todayPct) ? ", " + L.signed(m.todayPct) + "% " + (open ? "today" : "last session") : ""));
+    return m;
+  }
+  function renderWlx(m, n) {
+    wlxBox.hidden = !st.wlx || n === 0;
+    stage.hidden = n === 0 || st.wlx;
+    if (!st.wlx) return;
+    const sig = S.wide + JSON.stringify(m) + marketNow().open;
+    if (sig === wlxSig) return;
+    wlxSig = sig;
+    fill(wlxBox, wlxEl(m, marketNow().open));
+  }
+  function showWlx() {
+    if (st.wlx) return;
+    st.wlx = true; wlxSig = "";
+    const vms = L.sortVMs(buildAll());
+    renderWlx(updateStrip(new Map(vms.map((v) => [v.sym, v]))), vms.length);
+    say.textContent = "Showing WLX, your index";
   }
   function renderBanners() {
     const key = [...st.banners].join(",");
@@ -627,13 +693,15 @@ function watchlistTab(root) {
   }
   function go(sym) {
     if (!recs.has(sym)) return;
-    const changed = sym !== st.focus;
-    st.focus = sym; st.banners.delete(sym);
+    const changed = sym !== st.focus || st.wlx;
+    st.focus = sym; st.banners.delete(sym); st.wlx = false;
     renderBanners(); lay();
-    updateStrip(new Map(L.sortVMs(buildAll()).map((v) => [v.sym, v])));
+    const vms = L.sortVMs(buildAll());
+    renderWlx(updateStrip(new Map(vms.map((v) => [v.sym, v]))), vms.length);
     if (changed) say.textContent = "Showing " + sym;
   }
   function move(d) {
+    if (st.wlx) { if (d < 0 && st.order.length) go(st.order[st.order.length - 1]); return; }
     const k = Math.max(0, Math.min(st.order.length - 1, idx() + d));
     if (st.order[k] && st.order[k] !== st.focus) go(st.order[k]);
   }
@@ -706,7 +774,7 @@ function watchlistTab(root) {
       if (fk) el.querySelector('[data-fk="' + CSS.escape(fk) + '"]')?.focus();
     }
     st.order.forEach((sym, k) => { if (stage.children[k] !== recs.get(sym).el) stage.insertBefore(recs.get(sym).el, stage.children[k] || null); });
-    updateStrip(byS);
+    renderWlx(updateStrip(byS), vms.length);
     lay();
   };
 }
@@ -896,7 +964,7 @@ function stockSheet(sym) {
     const noteIn = h("textarea", { class: "in ta", id: "sfNote", maxlength: "200", rows: "2", value: ex?.notes || "" });
     const boughtIn = h("input", { class: "in", id: "sfBought", type: "text", inputmode: "decimal", autocomplete: "off", placeholder: "not owned", value: Number.isFinite(ex?.boughtPrice) ? String(ex.boughtPrice) : "", "aria-describedby": "sfBoughtH" });
     // "More alerts" (design step 7): folded; one switch and one line each; only Fast move has settings.
-    const more = { range52: !!ex?.range52, fast: !!ex?.fast, averages: !!ex?.averages, news: !!ex?.news };
+    const more = { range52: !!ex?.range52, fast: !!ex?.fast, averages: !!ex?.averages, news: !!ex?.news, wlx: !ex?.wlxOut };
     const mkSw = (id, key, label) => {
       const b = h("button", { type: "button", class: "sw", id, role: "switch", "aria-checked": more[key] ? "true" : "false", "aria-label": label, "aria-describedby": id + "H",
         onclick: () => { more[key] = !more[key]; b.setAttribute("aria-checked", more[key] ? "true" : "false"); err.textContent = ""; calc(); } },
@@ -928,7 +996,7 @@ function stockSheet(sym) {
     const no = h("button", { type: "button", class: "btn", text: "No, go back", onclick: () => { confirmBox.hidden = true; form.hidden = false; lowIn.focus(); } });
     const confirmBox = h("div", { class: "confirm", hidden: true, role: "alertdialog", "aria-labelledby": "cfT" }, h("h3", { id: "cfT", text: "This will alert immediately. Save?" }), cfP, h("div", { class: "dact" }, yes, no));
     let pending = null;
-    const read = () => ({ editing: !!v, existing: ex, symbol: symIn.value, on, low: { mode: lowU.value, text: lowIn.value }, high: { mode: highU.value, text: highIn.value }, vol: { mode: volU.value, text: volIn.value }, range52: more.range52, fast: { on: more.fast, pct: fastPct.value, minutes: fastMin.value }, averages: more.averages, news: more.news, notes: noteIn.value, bought: boughtIn.value, prev: v?.prev, last: v?.last, cum: v?.cumVolume });
+    const read = () => ({ editing: !!v, existing: ex, symbol: symIn.value, on, low: { mode: lowU.value, text: lowIn.value }, high: { mode: highU.value, text: highIn.value }, vol: { mode: volU.value, text: volIn.value }, range52: more.range52, fast: { on: more.fast, pct: fastPct.value, minutes: fastMin.value }, averages: more.averages, news: more.news, wlx: more.wlx, notes: noteIn.value, bought: boughtIn.value, prev: v?.prev, last: v?.last, cum: v?.cumVolume });
     function calc() {
       const r = L.checkStockForm(read());
       const line = (el, res, none, ok) => { el.textContent = res.state === "ok" ? ok : res.state === "error" ? res.err : none; el.classList.toggle("bad", res.state === "error"); };
@@ -990,6 +1058,7 @@ function stockSheet(sym) {
       moreBox,
       h("div", { class: "field hold" }, h("label", { for: "sfBought", text: "My holding: bought price per share ($), optional" }), boughtIn,
         h("p", { class: "pv", id: "sfBoughtH", text: "Draws a dashed line on the 30-day chart. Never used for alerts. Leave empty if you don't own it." })),
+      h("div", { class: "opt wlxopt" }, h("div", { class: "txt" }, h("div", { class: "nm", text: "Count in \u03a3 WLX index" }), h("p", { class: "pv", id: "sfWlxH", text: "Your own index of the stocks you watch, at the end of the ticker strip. Turn off for ETFs and funds." })), mkSw("sfWlx", "wlx", "Count in WLX index")),
       h("div", { class: "field" }, h("label", { for: "sfNote", text: "Note (optional)" }), noteIn),
       h("p", { class: "sm", text: "Set at least one of LOW, HIGH, Volume or More alerts. LOW must be below HIGH." + (v ? "" : " The symbol is checked with the data source.") }),
       err, h("div", { class: "dact" }, save, h("button", { type: "button", class: "btn", text: "Cancel", onclick: cancelSheet })));
