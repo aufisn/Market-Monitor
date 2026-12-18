@@ -613,6 +613,7 @@ function watchlistTab(root) {
   const wlxSep = h("span", { class: "wlxsep", "aria-hidden": "true" });
   const wlxBtn = h("button", { type: "button", class: "chipb wlx", "data-fk": "wlx", onclick: () => showWlx() }, h("span", { text: "\u03a3 WLX" }), h("small", { class: "num" }));
   const wlxBox = h("div", { class: "stage wlxstage", hidden: true });
+  const wlxPin = h("span", { class: "wlxpin" }, wlxSep, wlxBtn); // stays at the right edge while the strip scrolls
   put(root, h("div", { class: "toolbar" }, addBtn, ackAll, more, info), noteMarket, noteOff, banners, empty, strip, stage, wlxBox, say);
   let wlxSig = "";
   let drag = null; // { id, x0, y0, axis, dx }
@@ -659,7 +660,7 @@ function watchlistTab(root) {
       if (sym === st.focus && !c.shown) { c.shown = true; c.btn.scrollIntoView({ inline: "nearest", block: "nearest" }); } else if (sym !== st.focus) c.shown = false;
       c.sr.textContent = (mv === "stalled" ? ", no new trade for over 5 minutes" : mv ? (mv === "up" ? ", up " : ", down ") + L.signed(v.changePct) + "% today" : "") + (alert ? ", alert active" : "") + (v?.paused ? ", alerts off" : "");
     });
-    if (strip.lastElementChild !== wlxBtn || wlxBtn.previousElementSibling !== wlxSep) strip.append(wlxSep, wlxBtn);
+    if (strip.lastElementChild !== wlxPin) strip.append(wlxPin);
     const m = L.wlxModel([...byS.values()], marketNow().open), open = marketNow().open;
     wlxBtn.querySelector("small").textContent = Number.isFinite(m.todayPct) ? " " + L.signed(m.todayPct) + "%" : "";
     wlxBtn.classList.toggle("on", st.wlx);
