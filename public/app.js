@@ -1271,13 +1271,19 @@ function briefingTab(root) {
     // Same numbers and wording as the watchlist cards: dollars, distance from the last price, the card's volume facts.
     const past = rows.find((v) => v.sessionDate)?.sessionDate;
     const note = past ? h("p", { class: "sm dm", text: "Market closed: this is the last session, " + L.dayLabel(past) + ". The next briefing builds after the open." }) : null;
-    const dist = (v, lvl) => (Number.isFinite(v.last) ? " (" + L.pctOf(lvl, v.last, 1) + " from last)" : "");
+    // "LOW alert $0.4300 (18.1% below the last price)": an alert level, never a price the stock traded at.
+    const dist = (v, lvl, hi) => {
+      if (!Number.isFinite(v.last) || !(v.last > 0)) return "";
+      const p = ((lvl - v.last) / v.last) * 100, crossed = hi ? v.last >= lvl : v.last <= lvl;
+      return " (" + (crossed ? "crossed, " : "") + Math.abs(p).toFixed(1) + "% " + (p < 0 ? "below" : "above") + " the last price)";
+    };
     box.replaceChildren(h("div", { class: "panel" }, note, h("ul", { class: "rows" }, rows.map((v) => {
       const lines = [];
       lines.push("Prev Close $" + L.money(v.prev) + " → Open (IEX) $" + L.money(v.open) + (Number.isFinite(v.last) ? " · Last $" + L.money(v.last) : ""));
       const y = (S.data?.market || []).concat(S.data?.lastSession || []).find((m) => m.symbol === v.sym && m.prev)?.prev;
       if (y) lines.push("Session before: high $" + L.money(y.high) + ", low $" + L.money(y.low) + ", volume " + L.compact(y.volume) + " (all exchanges)");
-      lines.push("LOW " + (v.loP !== undefined ? "$" + L.money(v.loP) + dist(v, v.loP) : "not set") + " · HIGH " + (v.hiP !== undefined ? "$" + L.money(v.hiP) + dist(v, v.hiP) : "not set"));
+      lines.push("LOW alert " + (v.loP !== undefined ? "$" + L.money(v.loP) + dist(v, v.loP, false) : "not set"));
+      lines.push("HIGH alert " + (v.hiP !== undefined ? "$" + L.money(v.hiP) + dist(v, v.hiP, true) : "not set"));
       lines.push("Volume alert: " + L.volumeText(v.vol) + " · " + volUsualText(v));
       return h("li", { class: "row" }, h("div", { class: "b1" }, h("span", { class: "sym", text: v.sym }), h("span", { class: "chip " + (v.gapPct >= 0 ? "ok" : "bad"), text: (v.gapPct >= 0 ? "▲ gap " : "▼ gap ") + L.signed(v.gapPct) + "%" }), statusChip(v)), lines.map((t) => h("div", { class: "num", text: t })));
     }))));
