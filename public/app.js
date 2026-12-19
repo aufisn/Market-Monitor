@@ -1261,20 +1261,24 @@ function logRow(r) {
 /* ------------------------------------------------------------ BRIEFING */
 function briefingTab(root) {
   const box = h("div", {});
-  put(root, h("div", { class: "panel" }, h("h2", { text: "Opening briefing" }), h("p", { class: "sm", text: "Worked out on this page from the server's numbers. Sorted by the size of the opening gap. All volume is IEX volume." })), box);
+  put(root, h("div", { class: "panel" }, h("h2", { text: "Opening briefing" }), h("p", { class: "sm", text: "The same numbers as the watchlist cards, sorted by the size of the opening gap. Volume is IEX volume unless marked." })), box);
   return () => {
     const rows = L.briefingRows(buildAll());
     const sig = JSON.stringify(rows, (k, x) => (k === "ageS" ? undefined : x));
     if (sig === S.brSig) return;
     S.brSig = sig;
     if (!rows.length) { box.replaceChildren(h("p", { class: "panel empty", text: "The briefing appears after the open, when the first price is in (about 09:31 ET)." })); return; }
-    box.replaceChildren(h("div", { class: "panel" }, h("ul", { class: "rows" }, rows.map((v) => {
+    // Same numbers and wording as the watchlist cards: dollars, distance from the last price, the card's volume facts.
+    const past = rows.find((v) => v.sessionDate)?.sessionDate;
+    const note = past ? h("p", { class: "sm dm", text: "Market closed: this is the last session, " + L.dayLabel(past) + ". The next briefing builds after the open." }) : null;
+    const dist = (v, lvl) => (Number.isFinite(v.last) ? " (" + L.pctOf(lvl, v.last, 1) + " from last)" : "");
+    box.replaceChildren(h("div", { class: "panel" }, note, h("ul", { class: "rows" }, rows.map((v) => {
       const lines = [];
-      lines.push("Previous Close " + L.money(v.prev) + " → Opening (IEX) " + L.money(v.open));
-      const y = S.data?.market?.find((m) => m.symbol === v.sym)?.prev;
-      if (y) lines.push("Yesterday high " + L.money(y.high) + ", low " + L.money(y.low) + ", volume " + L.compact(y.volume) + " (consolidated)");
-      lines.push("LOW " + (v.loP !== undefined ? L.money(v.loP) + " (" + L.pctOf(v.loP, v.open, 1) + " vs open)" : "not set") + " · HIGH " + (v.hiP !== undefined ? L.money(v.hiP) + " (" + L.pctOf(v.hiP, v.open, 1) + " vs open)" : "not set"));
-      lines.push("Volume alert: " + L.volumeText(v.vol) + " · average volume levels are not available from the server yet");
+      lines.push("Prev Close $" + L.money(v.prev) + " → Open (IEX) $" + L.money(v.open) + (Number.isFinite(v.last) ? " · Last $" + L.money(v.last) : ""));
+      const y = (S.data?.market || []).concat(S.data?.lastSession || []).find((m) => m.symbol === v.sym && m.prev)?.prev;
+      if (y) lines.push("Session before: high $" + L.money(y.high) + ", low $" + L.money(y.low) + ", volume " + L.compact(y.volume) + " (all exchanges)");
+      lines.push("LOW " + (v.loP !== undefined ? "$" + L.money(v.loP) + dist(v, v.loP) : "not set") + " · HIGH " + (v.hiP !== undefined ? "$" + L.money(v.hiP) + dist(v, v.hiP) : "not set"));
+      lines.push("Volume alert: " + L.volumeText(v.vol) + " · " + volUsualText(v));
       return h("li", { class: "row" }, h("div", { class: "b1" }, h("span", { class: "sym", text: v.sym }), h("span", { class: "chip " + (v.gapPct >= 0 ? "ok" : "bad"), text: (v.gapPct >= 0 ? "▲ gap " : "▼ gap ") + L.signed(v.gapPct) + "%" }), statusChip(v)), lines.map((t) => h("div", { class: "num", text: t })));
     }))));
   };
