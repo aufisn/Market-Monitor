@@ -9,7 +9,7 @@
 
 export type TradingDate = string;
 export type Symbol = string;
-export type RuleKind = "HIGH" | "LOW" | "VOLUME" | "HIGH52" | "LOW52" | "FAST" | "MA50" | "MA200";
+export type RuleKind = "HIGH" | "LOW" | "VOLUME" | "HIGH52" | "LOW52" | "FAST" | "MA50" | "MA200" | "BOUGHT";
 /** Which side of the price a price rule watches (HIGH52 / LOW52 are the 52-week levels). */
 export const priceSide = (r: RuleKind): "HIGH" | "LOW" | undefined =>
   r === "HIGH" || r === "HIGH52" ? "HIGH" : r === "LOW" || r === "LOW52" ? "LOW" : undefined;
@@ -74,6 +74,8 @@ export interface MarketData {
   officialDailyBars?(symbols: Symbol[], startMs: number, endMs: number, opts?: { splitAdjusted?: boolean }): Promise<Record<Symbol, Bar[]>>;
   /** Optional (additive, split warning): forward and reverse splits with ex-date in [start, end], ONE call. */
   splits?(symbols: Symbol[], start: TradingDate, end: TradingDate): Promise<Record<Symbol, SplitInfo[]>>;
+  /** Optional (additive, dividend note): cash dividends with ex-date in [start, end], ONE call. */
+  dividends?(symbols: Symbol[], start: TradingDate, end: TradingDate): Promise<Record<Symbol, DividendInfo[]>>;
   /** Optional (additive, news headlines): headlines for many symbols created after sinceMs, newest first, ONE call. */
   news?(symbols: Symbol[], sinceMs: number, limit: number): Promise<NewsHeadline[]>;
   /** Optional (additive, symbol check): the company or fund name of one symbol, ONE read-only call; null when unknown. */
@@ -98,6 +100,14 @@ export interface SplitInfo {
   exDate: TradingDate;
   oldRate: number;
   newRate: number;
+}
+
+/** A cash dividend: `rate` dollars per share; the price usually drops by about that much on exDate. Display only. */
+export interface DividendInfo {
+  exDate: TradingDate;
+  rate: number;
+  payDate?: TradingDate;
+  special?: boolean;
 }
 
 /** One news headline (plain text; the renderer escapes it). url is https only or missing. */
@@ -145,8 +155,10 @@ export interface StockConfig {
   mutedUntilMs?: number;
   paused?: boolean;
   notes?: string;
-  /** Optional: the user's own purchase price per share. Display only (dashed line on the 30-day chart); never used for alerts. */
+  /** Optional: the user's own purchase price per share (dashed line on the 30-day chart). Used for an alert only when boughtAlert is on. */
   boughtPrice?: number;
+  /** Optional: alert (BOUGHT) when the price crosses boughtPrice. The side is set by the last close: at or above it watches for a fall below, below it for a rise above. */
+  boughtAlert?: boolean;
   /** Optional: the company or fund name from the symbol check (display only). */
   name?: string;
   /** Optional: true leaves this stock out of the dashboard's Σ WLX index (for example an ETF). Display only. */
@@ -230,6 +242,8 @@ export interface MarketState {
   marketMovePct?: number;
   /** Splits from 40 days back to 90 days ahead (checked once a day before the open); missing = none known. */
   splits?: SplitInfo[];
+  /** Cash dividends with ex-date from today to 30 days ahead (checked once a day before the open); missing = none known. Display only. */
+  dividends?: DividendInfo[];
   /** News headlines: newest headline time seen, last message time, and headlines waiting for the 15-minute gap. */
   news?: { seenMs: number; sentMs?: number; pending?: NewsItem[]; more?: number };
 }
@@ -323,6 +337,27 @@ export interface EodSummary {
   footer?: "SIP" | "IEX" | "MIXED";
 }
 
+// ---------------------------------------------------------------- weekly summary
+/** One stock's week: official close on the last session and the move from the close before the week began. */
+export interface WeeklyStock {
+  symbol: Symbol;
+  close?: number;
+  pct?: number;
+  /** Alert crossings this week (all rules, all sessions). */
+  alerts: number;
+  /** Left out of Σ WLX. */
+  wlxOut?: boolean;
+}
+/** Stocks sorted best week first. */
+export interface WeeklySummary {
+  date: TradingDate; // last session of the week
+  from?: TradingDate; // the session whose close the week is measured from
+  stocks: WeeklyStock[];
+  wlxPct?: number;
+  wlxCount?: number;
+  spyPct?: number;
+}
+
 // ---------------------------------------------------------------- outbound messages
 /**
  * Core emits semantic events; the chosen UX (DG-3) turns them into text.
@@ -345,6 +380,9 @@ export type OutboundEvent =
   /** News headlines for one stock (silent, at most one message per stock per 15 minutes). */
   | { type: "NEWS"; symbol: Symbol; items: NewsItem[]; more: number }
 
+  /** Weekly summary, once after the last session of the week (silent). */
+  | { type: "WEEKLY"; week: WeeklySummary }
+
   | { type: "TEST_ALERT" };
 
 /** Priority for the send queue (FR-5.4): lower sends first. */
@@ -362,6 +400,7 @@ export const EVENT_PRIORITY: Record<OutboundEvent["type"], number> = {
   SPLIT: 2,
   SPLIT_APPLIED: 3,
   NEWS: 3,
+  WEEKLY: 3,
 };
 
 /** Dollar LOW / HIGH (percent levels are left out: they need no change) and a share-count volume limit. */

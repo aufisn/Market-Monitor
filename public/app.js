@@ -451,6 +451,10 @@ function moreChips(v) {
   const on = L.moreOn(v.stock);
   return on.length ? h("div", { class: "chips dm", "aria-label": "More alerts on: " + on.join(", ") }, on.map((t) => h("span", { class: "mchip", text: t }))) : null;
 }
+function divEl(v) {
+  const n = L.dividendNote(v.dividends, v.date, v.last);
+  return n ? h("p", { class: "sm divn" + (n.today ? " today" : ""), text: "\ud83d\udcb5 " + n.text }) : null;
+}
 function range52El(v) {
   const m = L.range52Model(v.w52, v.last);
   if (!m) return h("p", { class: "sm dm r52none", text: "52-week range: " + (v.w52 ? "no history" : "loading") + (v.range52 ? " · 52W alerts on" : "") });
@@ -526,7 +530,7 @@ function cardEl(v) {
       h("div", { class: "cols" },
         h("dl", { class: "rws dm" }, rw("Prev Close", dollars(v.prev)), rw("Open", dollars(v.open)), rw("Day high", dollars(v.dayHigh)), rw("Day low", dollars(v.dayLow))),
         h("dl", { class: "rws dm" }, rw("LOW alert", levelText(v.low, v.loP)), rw("HIGH alert", levelText(v.high, v.hiP)), rw("Volume alert", volAlertText(v)), rw("Volume now", L.compact(v.cumVolume))),
-        h("div", {}, gblock, range52El(v), h("p", { class: "sm dm", text: volUsualText(v) }))),
+        h("div", {}, gblock, range52El(v), divEl(v), h("p", { class: "sm dm", text: volUsualText(v) }))),
       candleChart(v), moreChips(v), note];
   } else {
     const hasVol = Number.isFinite(v.cumVolume);
@@ -543,7 +547,7 @@ function cardEl(v) {
         rw("LOW alert", lv(v.low, v.loP)), rw("HIGH alert", lv(v.high, v.hiP)),
         rw("Volume now", volNow), rw("Volume alert", volAl)),
       v.baseline?.status === "BUILDING" || v.baseline?.status === "NO_BASELINE" ? h("p", { class: "sm dm", text: "Usual-volume average: " + (v.baseline.status === "BUILDING" ? "building" : "not available yet") }) : null,
-      h("div", { class: "dm" }, distLine(v)), range52El(v), Number.isFinite(v.volAvgMultiple) ? h("p", { class: "sm dm", text: "Volume is " + v.volAvgMultiple.toFixed(1) + "x the usual at this time" }) : null, candleChart(v), moreChips(v), note];
+      h("div", { class: "dm" }, distLine(v)), range52El(v), divEl(v), Number.isFinite(v.volAvgMultiple) ? h("p", { class: "sm dm", text: "Volume is " + v.volAvgMultiple.toFixed(1) + "x the usual at this time" }) : null, candleChart(v), moreChips(v), note];
   }
   return h("article", { class: "card cd st-" + v.status + " f-" + v.fresh + (v.paused ? " paused" : "") + (v.status === "CROSSED" ? " alert" : ""), "aria-label": v.sym }, body, cardActions(v));
 }
@@ -554,6 +558,9 @@ function wlxEl(m, open) {
   const cls = (x) => (Number.isFinite(x) ? (x > 0 ? "up" : x < 0 ? "down" : "") : "");
   const head = h("div", { class: "ctop" }, h("h3", { text: "\u03a3 WLX" }),
     h("div", { class: "pr dm" }, h("span", { class: "big num", text: Number.isFinite(m.level) ? m.level.toFixed(2) : "\u2014" }), h("span", { class: "chg num " + cls(m.todayPct), text: (m.todayPct > 0 ? "\u25b2 " : m.todayPct < 0 ? "\u25bc " : "") + pct(m.todayPct) + (open ? " today" : " last session") })));
+  const vs = Number.isFinite(m.todayPct) && Number.isFinite(m.spyPct)
+    ? h("p", { class: "sm vsl" }, h("span", { class: cls(m.todayPct), text: "WLX " + pct(m.todayPct) }), " vs ", h("span", { class: cls(m.spyPct), text: "S&P 500 (SPY) " + pct(m.spyPct) }), " " + (open ? "today" : "last session") + " · " + (m.todayPct > m.spyPct ? "ahead of the market" : m.todayPct < m.spyPct ? "behind the market" : "level with the market"))
+    : null;
   const sub = h("p", { class: "sm dm", text: "My index: " + m.members + " stock" + (m.members === 1 ? "" : "s") + ", equal weight" + (m.left.length ? " \u00b7 left out: " + m.left.join(", ") : "") + (open ? " \u00b7 " + m.upCount + " of " + m.counted + " up" : "") });
   let chart = h("p", { class: "sm dm", text: "Loading the daily prices \u2026" });
   const c = m.chart;
@@ -567,11 +574,13 @@ function wlxEl(m, open) {
       '<line x1="6" x2="296" y1="' + c.y100 + '" y2="' + c.y100 + '" class="base"/>' +
       '<text x="300" y="' + (c.y100 + 4) + '" class="ax">100</text>' +
       c.labels.map((g) => '<text x="300" y="' + (g.y + 4) + '" class="ax">' + g.p.toFixed(1) + "</text>").join("") +
+      (c.spyPath ? '<path d="' + c.spyPath + '" class="spy"/>' : "") +
       '<path d="' + c.path + '" class="ln ' + (c.up ? "up" : "down") + '"/>' +
       '<circle cx="' + c.end[0] + '" cy="' + c.end[1] + '" r="3.5" class="pt ' + (c.up ? "up" : "down") + '"/>' +
       '<text x="' + Math.min(c.end[0], 290) + '" y="' + Math.max(10, c.end[1] - 7) + '" text-anchor="end" class="lv ' + (c.up ? "up" : "down") + '">' + m.level.toFixed(2) + "</text>" +
       xl(c.first, 6, "start") + xl(c.mid, 151, "middle") + xl(c.lastLive ? "today" : c.last, 296, "end");
-    chart = h("div", { class: "cdl" }, h("div", { class: "cdlh" }, h("b", { text: "Last 30 trading days" }), h("span", { class: "sm", text: c.lastLive ? "today live" : "" })), svg);
+    chart = h("div", { class: "cdl" }, h("div", { class: "cdlh" }, h("b", { text: "Last 30 trading days" }), h("span", { class: "sm", text: c.lastLive ? "today live" : "" })), svg,
+      c.spyPath ? h("p", { class: "sm dm lgd" }, h("i", { class: "k wl " + (c.up ? "up" : "down") }), "WLX " + m.level.toFixed(2) + "   ", h("i", { class: "k sp" }), "S&P 500 (SPY) " + (Number.isFinite(m.spyLevel) ? m.spyLevel.toFixed(2) : "")) : null);
   }
   const maxAbs = Math.max(0.01, ...m.rows.map((r) => (Number.isFinite(r.share) ? Math.abs(r.share) : 0)));
   const rows = m.rows.map((r) => h("tr", {},
@@ -580,7 +589,7 @@ function wlxEl(m, open) {
     h("td", { class: "bar" }, Number.isFinite(r.share) ? (() => { const b = h("span", { class: "b " + cls(r.pct) }); b.style.width = Math.round((Math.abs(r.share) / maxAbs) * 100) + "%"; return b; })() : null),
     h("td", { class: "num r " + cls(r.share), text: Number.isFinite(r.share) ? (r.share >= 0 ? "+" : "") + r.share.toFixed(2) : "\u2014" })));
   rows.push(h("tr", { class: "tot" }, h("td", { text: "WLX" }), h("td", { class: "num r " + cls(m.todayPct), text: pct(m.todayPct) }), h("td", {}), h("td", { class: "num r " + cls(m.todayPct), text: Number.isFinite(m.todayPct) ? (m.todayPct >= 0 ? "+" : "") + m.todayPct.toFixed(2) : "\u2014" })));
-  return h("article", { class: "card cd wlxc", "aria-label": "WLX index" }, head, sub, chart,
+  return h("article", { class: "card cd wlxc", "aria-label": "WLX index" }, head, sub, vs, chart,
     h("div", { class: "cdlh" }, h("b", { text: open ? "Today, stock by stock" : "Last session, stock by stock" }), h("span", { class: "sm", text: "share of the move" })),
     h("table", { class: "wlxt" }, h("tbody", {}, rows)),
     h("p", { class: "sm dm", text: "Each counted stock is an equal share." + (m.quietCount ? " \u25cc = no IEX trade for over 5 min; its last trade is used." : "") + " Display only: no amounts, no profit or loss. Choose which stocks count in each stock's Edit screen." }));
@@ -672,7 +681,9 @@ function watchlistTab(root) {
       c.sr.textContent = (mv === "stalled" ? ", no new trade for over 5 minutes" : mv ? (mv === "up" ? ", up " : ", down ") + L.signed(v.changePct) + "% today" : "") + (alert ? ", alert active" : "") + (v?.paused ? ", alerts off" : "");
     });
     if (strip.lastElementChild !== wlxPin) strip.append(wlxPin);
-    const m = L.wlxModel([...byS.values()], marketNow().open), open = marketNow().open;
+    const open = marketNow().open;
+    const spySt = (S.data?.market || []).find((x) => x.symbol === "SPY") || (S.data?.lastSession || []).find((x) => x.symbol === "SPY");
+    const m = L.wlxModel([...byS.values()], open, undefined, spySt ? { days: spySt.w52?.days, pct: L.spyMove(spySt, open) } : undefined);
     wlxBtn.classList.toggle("on", st.wlx);
     const wStall = open && (!(m.counted > 0) || m.quietCount >= m.counted); // every counted stock quiet: grey, like a stalled stock
     wlxBtn.classList.toggle("stalled", wStall);
@@ -978,7 +989,7 @@ function stockSheet(sym) {
     const boughtIn = h("input", { class: "in", id: "sfBought", type: "text", inputmode: "decimal", autocomplete: "off", placeholder: "not owned", value: Number.isFinite(ex?.boughtPrice) ? String(ex.boughtPrice) : "", "aria-describedby": "sfBoughtH" });
     // "More alerts" (design step 7): folded; one switch and one line each; only Fast move has settings.
     let wlxTouched = false;
-    const more = { range52: !!ex?.range52, fast: !!ex?.fast, averages: !!ex?.averages, news: !!ex?.news, wlx: !ex?.wlxOut };
+    const more = { range52: !!ex?.range52, fast: !!ex?.fast, averages: !!ex?.averages, news: !!ex?.news, wlx: !ex?.wlxOut, boughtAlert: !!ex?.boughtAlert };
     const mkSw = (id, key, label) => {
       const b = h("button", { type: "button", class: "sw", id, role: "switch", "aria-checked": more[key] ? "true" : "false", "aria-label": label, "aria-describedby": id + "H",
         onclick: () => { if (key === "wlx") wlxTouched = true; more[key] = !more[key]; b.setAttribute("aria-checked", more[key] ? "true" : "false"); err.textContent = ""; calc(); } },
@@ -1010,7 +1021,7 @@ function stockSheet(sym) {
     const no = h("button", { type: "button", class: "btn", text: "No, go back", onclick: () => { confirmBox.hidden = true; form.hidden = false; lowIn.focus(); } });
     const confirmBox = h("div", { class: "confirm", hidden: true, role: "alertdialog", "aria-labelledby": "cfT" }, h("h3", { id: "cfT", text: "This will alert immediately. Save?" }), cfP, h("div", { class: "dact" }, yes, no));
     let pending = null;
-    const read = () => ({ editing: !!v, existing: ex, symbol: symIn.value, on, low: { mode: lowU.value, text: lowIn.value }, high: { mode: highU.value, text: highIn.value }, vol: { mode: volU.value, text: volIn.value }, range52: more.range52, fast: { on: more.fast, pct: fastPct.value, minutes: fastMin.value }, averages: more.averages, news: more.news, wlx: more.wlx, notes: noteIn.value, bought: boughtIn.value, prev: v?.prev, last: v?.last, cum: v?.cumVolume });
+    const read = () => ({ editing: !!v, existing: ex, symbol: symIn.value, on, low: { mode: lowU.value, text: lowIn.value }, high: { mode: highU.value, text: highIn.value }, vol: { mode: volU.value, text: volIn.value }, range52: more.range52, fast: { on: more.fast, pct: fastPct.value, minutes: fastMin.value }, averages: more.averages, news: more.news, wlx: more.wlx, boughtAlert: more.boughtAlert, notes: noteIn.value, bought: boughtIn.value, prev: v?.prev, last: v?.last, cum: v?.cumVolume });
     function calc() {
       const r = L.checkStockForm(read());
       const line = (el, res, none, ok) => { el.textContent = res.state === "ok" ? ok : res.state === "error" ? res.err : none; el.classList.toggle("bad", res.state === "error"); };
@@ -1106,7 +1117,8 @@ function stockSheet(sym) {
       h("div", { class: "field" }, h("label", { for: "sfVol", text: "Volume alert (optional)" }), h("div", { class: "frow" }, volIn, volU), pvVol, pvNote),
       moreBox,
       h("div", { class: "field hold" }, h("label", { for: "sfBought", text: "My holding: bought price per share ($), optional" }), boughtIn,
-        h("p", { class: "pv", id: "sfBoughtH", text: "Draws a dashed line on the 30-day chart. Never used for alerts. Leave empty if you don't own it." })),
+        h("p", { class: "pv", id: "sfBoughtH", text: "Draws a dashed line on the 30-day chart. Leave empty if you don't own it." })),
+      h("div", { class: "opt wlxopt" }, h("div", { class: "txt" }, h("div", { class: "nm", text: "Alert when the price crosses it" }), h("p", { class: "pv", id: "sfBuyAH", text: "If the last close was at or above your price, alerts on a fall below it; if below, on a rise above it." })), mkSw("sfBuyA", "boughtAlert", "Alert when the price crosses your bought price")),
       h("div", { class: "opt wlxopt" }, h("div", { class: "txt" }, h("div", { class: "nm", text: "Count in \u03a3 WLX index" }), h("p", { class: "pv", id: "sfWlxH", text: "Your own index of the stocks you watch, at the end of the ticker strip. Turn off for ETFs and funds." })), mkSw("sfWlx", "wlx", "Count in WLX index")),
       h("div", { class: "field" }, h("label", { for: "sfNote", text: "Note (optional)" }), noteIn),
       h("p", { class: "sm", text: "Set at least one of LOW, HIGH, Volume or More alerts. LOW must be below HIGH." + (v ? "" : " The symbol is checked with the data source.") }),

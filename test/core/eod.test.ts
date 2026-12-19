@@ -92,7 +92,7 @@ describe("official data request", () => {
       expect(q.endMs).toBeGreaterThan(et(date, close)); // after the closing auction
       expect(q.endMs).toBeLessThanOrEqual(et(date, close) + 5 * MIN);
       expect(q.startMs).toBeLessThan(et(date, close) - 28 * 86_400_000); // room for baselineSessions sessions
-      expect(r.market.requests).toHaveLength(1);
+      expect(r.market.requests.filter((x) => !x.symbols.includes("SPY"))).toHaveLength(1); // Friday also asks once for the weekly summary (with SPY)
     }
   });
   it("builds close, prev close, open, low, high, volume and the usual volume from the bars", async () => {

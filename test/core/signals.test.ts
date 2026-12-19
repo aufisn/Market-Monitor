@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { runTick } from "../../src/core/engine";
 import type { Ports } from "../../src/core/engine";
 import { MIN } from "../../src/core/time";
-import { addDayPrice, addMinutePrice, averageSide, evaluateFast, marketMove } from "../../src/core/signals";
+import { addDayPrice, addMinutePrice, averageSide, boughtSide, evaluateFast, marketMove } from "../../src/core/signals";
 import { buildYearRange } from "../../src/core/yearrange";
 import { DAY1, et, rig, snap } from "./memory";
 import type { Rig } from "./memory";
@@ -60,6 +60,33 @@ describe("50 / 200-day averages", () => {
     set(r, "AAA", 94.9, at("10:01")); await tick(r, at("10:01"));
     set(r, "AAA", 105.2, at("10:02")); await tick(r, at("10:02"));
     expect(r.store.events("FIRST_ALERT").map((e) => e.rule.rule)).toEqual(["MA200", "MA50"]);
+  });
+});
+
+describe("bought-price alert", () => {
+  it("watches for a fall when the last close was at or above the price, else for a rise", () => {
+    expect(boughtSide(95, 100)).toBe("LOW");
+    expect(boughtSide(100, 100)).toBe("LOW");
+    expect(boughtSide(105, 100)).toBe("HIGH");
+    expect(boughtSide(undefined, 100)).toBeUndefined();
+    expect(boughtSide(95, undefined)).toBeUndefined();
+  });
+  it("engine: alerts once on crossing, only with the switch on", async () => {
+    const r = rig([
+      { symbol: "AAA", enabled: true, boughtPrice: 98, boughtAlert: true },
+      { symbol: "BBB", enabled: true, boughtPrice: 98, high: { mode: "dollar", value: 500 } },
+      { symbol: "CCC", enabled: true, boughtPrice: 102, boughtAlert: true },
+    ]);
+    for (const s of ["AAA", "BBB", "CCC"]) set(r, s, 99, at("10:00"));
+    await tick(r, at("10:00"));
+    expect(r.store.events("FIRST_ALERT")).toHaveLength(0);
+    for (const s of ["AAA", "BBB"]) set(r, s, 97.5, at("10:01"));
+    set(r, "CCC", 102.3, at("10:01"));
+    await tick(r, at("10:01"));
+    const ev = r.store.events("FIRST_ALERT");
+    expect(ev.map((e) => [e.rule.symbol, e.rule.rule, e.threshold])).toEqual([["AAA", "BOUGHT", 98], ["CCC", "BOUGHT", 102]]);
+    set(r, "AAA", 97.2, at("10:02")); await tick(r, at("10:02"));
+    expect(r.store.events("FIRST_ALERT")).toHaveLength(2);
   });
 });
 

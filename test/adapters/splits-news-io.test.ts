@@ -30,6 +30,21 @@ describe("alpaca: splits and news", () => {
     expect(u.searchParams.get("symbols")).toBe("NVDA,XYZ");
     expect(f.calls[0]!.url).not.toContain("SEC");
   });
+  it("dividends: one call, cash dividends of the watchlist only, valid amounts and dates", async () => {
+    const f = fakeFetch({
+      "/v1/corporate-actions": () => jsonRes({ corporate_actions: { cash_dividends: [
+        { symbol: "DUK", rate: 1.065, ex_date: "2026-12-22", payable_date: "2027-01-15", special: false },
+        { symbol: "OTHER", rate: 1, ex_date: "2026-12-22" },
+        { symbol: "DUK", rate: 0, ex_date: "2026-12-23" },
+        { symbol: "HSY", rate: "2.5", ex_date: "2026-12-29", special: true },
+      ] } }),
+    });
+    const r = await mk(f).dividends(["DUK", "HSY"], "2026-12-19", "2027-01-18");
+    expect(r).toEqual({ DUK: [{ exDate: "2026-12-22", rate: 1.065, payDate: "2027-01-15" }], HSY: [{ exDate: "2026-12-29", rate: 2.5, special: true }] });
+    expect(f.calls).toHaveLength(1);
+    expect(new URL(f.calls[0]!.url).searchParams.get("types")).toBe("cash_dividend");
+    expect(f.calls[0]!.init?.method ?? "GET").toBe("GET");
+  });
   it("news: plain text, https links only, content not requested", async () => {
     const f = fakeFetch({
       "/v1beta1/news": () => jsonRes({ news: [

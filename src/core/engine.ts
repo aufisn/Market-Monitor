@@ -12,10 +12,11 @@ import { EOD_AFTER_CLOSE_MS, EOD_FINAL_AFTER_CLOSE_MS, EOD_PARTIAL_AFTER_CLOSE_M
 import { gapWindow, scanGap } from "./gapscan";
 import type { GapRule } from "./gapscan";
 import { EVENT_PRIORITY, priceSide } from "./ports";
-import type { Bar, Baseline, EodSummary, MarketData, MarketState, NewsHeadline, OutboundEvent, RuleKind, RuleState, Settings, Snapshot, StockConfig, Store, TradingDate, YearRange } from "./ports";
+import type { Bar, Baseline, EodSummary, MarketData, MarketState, NewsHeadline, OutboundEvent, RuleKind, RuleState, Settings, Snapshot, StockConfig, Store, TradingDate, WeeklySummary, YearRange } from "./ports";
 import { evaluatePrice, evaluateVolume, isFlaggedTrade, priceInsideBuffer, resolveThreshold, volumeInsideBuffer } from "./rules";
-import { MIN, nyDate, nyParts } from "./time";
-import { MARKET_SYMBOL, addDayPrice, addMinutePrice, averageSide, evaluateFast, marketMove } from "./signals";
+import { MIN, addDays, nyDate, nyLocalToUtc, nyParts } from "./time";
+import { buildWeekly, hasWeekClose, isLastSessionOfWeek, weekSessions, weekStart } from "./weekly";
+import { MARKET_SYMBOL, addDayPrice, addMinutePrice, averageSide, boughtSide, evaluateFast, marketMove } from "./signals";
 import { NEWS_EVERY_MIN, NEWS_LOOKBACK_MS, NEWS_PER_RUN, foldNews } from "./news";
 import { adjustPrev, applySplit, fixRangeForSplit, sameSplit, scaleBarsForSplits, splitDoneKey, splitLevels, splitWarnKey, splitWindow, upcomingSplit, validSplit } from "./splits";
 import { W52_PER_RUN_PRE_OPEN, W52_PER_RUN_SESSION, buildYearRange, high52Threshold, low52Threshold, needYearRange, yearWindow } from "./yearrange";
@@ -48,8 +49,9 @@ const READY_BEFORE_OPEN_MS = 30 * MIN; // 09:00 ET
 const PRE_OPEN_WINDOW_MS = 150 * MIN; // 07:00 ET
 const POST_CLOSE_WINDOW_MS = 60 * MIN; // closing() works until here; the end-of-day summary is built inside it
 const PREV_CLOSE_PER_RUN = 12;
-type PriceRule = "HIGH" | "LOW" | "HIGH52" | "LOW52" | "MA50" | "MA200";
-const PRICE_RULES: readonly PriceRule[] = ["HIGH", "LOW", "HIGH52", "LOW52", "MA50", "MA200"];
+const DIVIDEND_AHEAD_DAYS = 30;
+type PriceRule = "HIGH" | "LOW" | "HIGH52" | "LOW52" | "MA50" | "MA200" | "BOUGHT";
+const PRICE_RULES: readonly PriceRule[] = ["HIGH", "LOW", "HIGH52", "LOW52", "MA50", "MA200", "BOUGHT"];
 
 // ------------------------------------------------------------ call metering
 interface Meter {
@@ -246,8 +248,10 @@ async function tick(
   // --- thresholds for this run
   const prevClose = (sym: string) => mem.get(sym)?.prev?.close;
   const ruleSide = (s: StockConfig, kind: PriceRule): "HIGH" | "LOW" | undefined =>
-    kind === "MA50" || kind === "MA200" ? averageSide(mem.get(s.symbol)?.w52, kind)?.side : priceSide(kind);
+    kind === "MA50" || kind === "MA200" ? averageSide(mem.get(s.symbol)?.w52, kind)?.side
+    : kind === "BOUGHT" ? boughtSide(s.boughtPrice, prevClose(s.symbol)) : priceSide(kind);
   const priceThr = (s: StockConfig, kind: PriceRule): number | undefined => {
+    if (kind === "BOUGHT") return s.boughtAlert && boughtSide(s.boughtPrice, prevClose(s.symbol)) ? s.boughtPrice : undefined;
     if (kind === "MA50" || kind === "MA200") {
       if (!s.averages) return undefined;
       const w = mem.get(s.symbol)?.w52;
@@ -423,7 +427,9 @@ async function closing(store: Store, market: MarketData, m: Meter, session: Extr
   if (nowMs >= session.close + POST_CLOSE_WINDOW_MS) return summary("idle", m);
   const date = session.date;
   // Everything done: one cheap read, no lease, no writes for the rest of the window.
-  if ((await store.getCounters(date)).ended) return summary("closing", m);
+  const lastOfWeek = isLastSessionOfWeek(date);
+  const c0 = await store.getCounters(date);
+  if (c0.ended && (c0.weekly || !lastOfWeek)) return summary("closing", m);
   const holder = opts.holder ?? `close-${nowMs}`;
   if (!opts.skipLease && !(await store.acquireLease(LEASE, holder, nowMs, LEASE_TTL_MS))) return summary("skipped", m);
   try {
@@ -449,6 +455,15 @@ async function closing(store: Store, market: MarketData, m: Meter, session: Extr
         const parts = eod ? chunkEod(eod.stocks) : [undefined];
         const events: OutboundEvent[] = parts.map((eodPart) => ({ type: "SESSION_ENDED", date, counts, ...(eodPart ? { eod: eodPart } : {}) }));
         await emitMany(store, out, events, nowMs); // one batched call; each part is its own queue item
+        c.ended = 1;
+      }
+    }
+    // Weekly summary: after the day's summary, on the last session of the week (one market call, one rule read per session).
+    if (c.ended && !c.weekly && lastOfWeek) {
+      const week = await buildWeek(store, market, session, nowMs);
+      if (week !== "wait") {
+        await store.bumpCounters(date, { weekly: 1 }); // marker first: a lost summary is better than two
+        if (week) await emit(store, out, { type: "WEEKLY", week }, nowMs);
       }
     }
     m.events += out.events;
@@ -508,6 +523,25 @@ async function buildEod(
   }
 }
 
+/** Weekly data, or "wait" (official close not there yet; retried until close + 55 min), or undefined (nothing to send). */
+async function buildWeek(store: Store, market: MarketData, session: Extract<Session, { kind: "open" }>, nowMs: number): Promise<WeeklySummary | undefined | "wait"> {
+  const date = session.date;
+  const final = nowMs >= session.close + EOD_FINAL_AFTER_CLOSE_MS;
+  if (!market.officialDailyBars) return undefined;
+  try {
+    const stocks = (await store.listStocks()).filter((s) => s.enabled);
+    if (!stocks.length) return undefined;
+    const syms = [...new Set([...stocks.map((s) => s.symbol), MARKET_SYMBOL])];
+    const w = eodWindow(date, session.close, nowMs, 0);
+    const official = await market.officialDailyBars(syms, nyLocalToUtc(addDays(weekStart(date), -10), 0), w.endMs, { splitAdjusted: true });
+    if (!hasWeekClose(official[MARKET_SYMBOL], date)) return final ? undefined : "wait";
+    const rules = (await Promise.all(weekSessions(date).map((d) => store.getRuleStates(d)))).flat();
+    return buildWeekly({ date, stocks, official, marketSymbol: MARKET_SYMBOL, rules });
+  } catch {
+    return final ? undefined : "wait";
+  }
+}
+
 // ------------------------------------------------------------ pre-open (FR-6.2, FR-6.3, FR-10.1)
 export async function runPreOpen(ports: Ports, nowMs: number, opts: TickOptions = {}): Promise<TickSummary> {
   const m = newMeter();
@@ -539,7 +573,7 @@ export async function runPreOpen(ports: Ports, nowMs: number, opts: TickOptions 
       fresh.push(next);
     });
     // 52-week ranges, once per day, ten stocks per call
-    const yr = await fetchYearRanges(market, needYearRange(active, ms, date, CALL_BUDGET - TAIL - 6 - m.calls > 0 ? W52_PER_RUN_PRE_OPEN : 0), date);
+    const yr = await fetchYearRanges(market, needYearRange(withSpy, ms, date, CALL_BUDGET - TAIL - 6 - m.calls > 0 ? W52_PER_RUN_PRE_OPEN : 0), date);
     for (const [sym, w52] of yr) {
       const next = { ...(ms.get(sym) ?? { symbol: sym, date }), w52 };
       ms.set(sym, next);
@@ -572,6 +606,24 @@ export async function runPreOpen(ports: Ports, nowMs: number, opts: TickOptions 
         }
         await store.bumpCounters(date, { splits: 1 });
         splitsKnown = true;
+      } catch {
+        /* retried on the next run */
+      }
+    }
+    // Dividends: once a day, ONE call for the whole list (display only: the note on the card)
+    if (!counters.dividends && market.dividends && active.length && m.calls < CALL_BUDGET - TAIL - 8) {
+      try {
+        const got = await market.dividends(active.map((s) => s.symbol), date, addDays(date, DIVIDEND_AHEAD_DAYS));
+        for (const s of active) {
+          const list = (got[s.symbol] ?? []).filter((d) => d.exDate >= date).sort((a, b) => (a.exDate < b.exDate ? -1 : 1)).slice(0, 3);
+          const cur = ms.get(s.symbol);
+          if (!list.length && !cur?.dividends) continue;
+          const next: MarketState = { ...(cur ?? { symbol: s.symbol, date }) };
+          if (list.length) next.dividends = list;
+          else delete next.dividends;
+          put(next);
+        }
+        await store.bumpCounters(date, { dividends: 1 });
       } catch {
         /* retried on the next run */
       }

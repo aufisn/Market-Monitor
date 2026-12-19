@@ -7,7 +7,7 @@
  *
  * Everything not confirmed against live responses is tagged [UNVERIFIED-PHASE0].
  */
-import type { AssetInfo, Bar, DailyRef, MarketData, NewsHeadline, Snapshot, SplitInfo, Symbol, TradingDate } from "../core/ports";
+import type { AssetInfo, Bar, DailyRef, DividendInfo, MarketData, NewsHeadline, Snapshot, SplitInfo, Symbol, TradingDate } from "../core/ports";
 import { cleanLinkUrl } from "./glance-fmt";
 import { CallCounter, nyDate, parseTime, realSleep, type Sleep } from "./util";
 
@@ -186,6 +186,28 @@ export class AlpacaMarketData implements MarketData {
         if (!want.has(sym) || !/^\d{4}-\d{2}-\d{2}$/.test(exDate) || !(oldRate > 0) || !(newRate > 0) || oldRate === newRate) continue;
         (out[sym] ??= []).push({ exDate, oldRate, newRate });
       }
+    }
+    return out;
+  }
+
+  /** Cash dividends (corporate actions, the same free endpoint as the splits), ex-date in [start, end]. */
+  async dividends(symbols: Symbol[], start: TradingDate, end: TradingDate): Promise<Record<Symbol, DividendInfo[]>> {
+    const out: Record<Symbol, DividendInfo[]> = {};
+    if (!symbols.length) return out;
+    const raw = await this.get<{ corporate_actions?: { cash_dividends?: unknown } | null }>("/v1/corporate-actions", {
+      symbols: symbols.join(","), types: "cash_dividend", start, end, limit: "1000", sort: "asc",
+    });
+    const want = new Set(symbols);
+    const list = raw.corporate_actions?.cash_dividends;
+    if (!Array.isArray(list)) return out;
+    const day = (v: unknown) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : "");
+    for (const x of list as Record<string, unknown>[]) {
+      const sym = typeof x?.symbol === "string" ? x.symbol : "";
+      const exDate = day(x?.ex_date);
+      const rate = Number(x?.rate);
+      if (!want.has(sym) || !exDate || !(rate > 0) || rate > 1e5) continue;
+      const payDate = day(x?.payable_date);
+      (out[sym] ??= []).push({ exDate, rate, ...(payDate ? { payDate } : {}), ...(x?.special === true ? { special: true } : {}) });
     }
     return out;
   }

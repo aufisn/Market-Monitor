@@ -38,7 +38,7 @@ const stocks = [
   mk("PENNY", { name: "Penny Example Holdings International Incorporated Very Long Name", low: { mode: "dollar", value: 0.38 }, high: { mode: "dollar", value: 0.5 }, boughtPrice: 0.425 }),
   mk("PLTR", { low: { mode: "dollar", value: 20 } }),
 ];
-const px = { PENNY: [0.4213, 0.4100, 0.4150, 10, 3e6],  AAPL: [190.2, 189.5, 189.9, 14, 41e6], JPM: [210.4, 209.2, 209.9, 9, 6.1e6], TSLA: [243.1, 240.2, 241, 20, 22e6], AMZN: [187.9, 181.0, 181.6, 30, 18e6], NVDA: [145.6, 138.2, 141.05, 6, 52e6], MSFT: [421.9, 421.8, 418.6, 10, 9e6], XOM: [111.2, 110.9, 111, 74, 5e6], GOOGL: [171.0, 170.2, 170.5, 360, 7e6] };
+const px = { PENNY: [0.4213, 0.4100, 0.4150, 10, 3e6],  AAPL: [190.2, 189.5, 189.9, 14, 41e6], JPM: [210.4, 209.2, 209.9, 9, 6.1e6], TSLA: [243.1, 240.2, 241, 20, 22e6], AMZN: [187.9, 181.0, 181.6, 30, 18e6], NVDA: [145.6, 138.2, 141.05, 6, 52e6], MSFT: [421.9, 421.8, 418.6, 10, 9e6], XOM: [111.2, 110.9, 111, 74, 5e6], GOOGL: [171.0, 170.2, 170.5, 360, 7e6], SPY: [601.3, 597.1, 598.0, 3, 40e6] };
 const mockDays = (prev) => Array.from({ length: 30 }, (_, i) => {
   const base = prev * (1 + Math.sin(i * 0.45) * 0.06 + (i - 29) * 0.003), o = base * (1 + Math.cos(i * 1.7) * 0.015), c = i === 29 ? prev : base * (1 - Math.cos(i * 1.3) * 0.02);
   const d = new Date(Date.UTC(2026, 9, 13) + Math.floor(i * 7 / 5) * 86400000).toISOString().slice(0, 10);
@@ -49,6 +49,7 @@ const market = () => Object.entries(px).map(([symbol, [last, prev, open, age, vo
   dayPrices: Array.from({ length: 50 }, (_, i) => [Date.parse("2026-11-24T14:30:00Z") + i * 300000, +(open + (last - open) * (i / 49) + Math.sin(i * 0.7 + symbol.length) * Math.abs(last - prev) * 0.4).toFixed(4)]),
   prev: { symbol, date: "2026-11-23", close: prev, high: prev + 1.4, low: prev - 1.9, volume: vol * 4 }, lastPollMs: Date.now() - 12000,
   ...(symbol === "XOM" ? {} : { w52: { days: mockDays(prev), date: "2026-11-24", sessions: symbol === "PLTR" ? 120 : 251, high: symbol === "NVDA" ? 145.3 : +(last * 1.25).toFixed(2), highDate: "2026-03-12", low: +(last * 0.7).toFixed(4), lowDate: "2026-06-02", ma50: +(last * 1.04).toFixed(2), ma200: +(last * 0.998).toFixed(2), lastClose: prev } }),
+  ...(symbol === "JPM" ? { dividends: [{ exDate: "2026-11-27", rate: 1.25, payDate: "2026-12-31" }] } : {}),
   ...(symbol === "AAPL" ? { splits: [{ exDate: "2026-12-07", oldRate: 1, newRate: 4 }] } : {}),
   baseline: symbol === "TSLA" ? { status: "BUILDING" } : symbol === "XOM" ? { status: "NO_BASELINE" } : { status: "OK", multiple: 1.4, avgCumNow: vol / 1.4, thresholdShares: Math.round(vol / 1.4 * 2) },
 }));
@@ -115,6 +116,8 @@ async function api(req, res, url) {
     if (b.paused !== undefined) next.paused = b.paused;
     if (b.notes !== undefined) { if (b.notes === null || b.notes === "") delete next.notes; else next.notes = b.notes; }
     if (b.wlxOut !== undefined) { if (b.wlxOut) next.wlxOut = true; else delete next.wlxOut; }
+    if (b.boughtPrice !== undefined) { if (b.boughtPrice === null) { delete next.boughtPrice; delete next.boughtAlert; } else next.boughtPrice = b.boughtPrice; }
+    if (b.boughtAlert !== undefined) { if (b.boughtAlert) next.boughtAlert = true; else delete next.boughtAlert; }
     if (sym === "PLTR" && b.paused !== undefined && scenario === "failswitch") return J(res, 500, { error: "INTERNAL", message: "Something went wrong on the server." });
     const prev = px[sym]?.[1], last = px[sym]?.[0];
     const hi = resolve(next.high, prev), lo = resolve(next.low, prev);

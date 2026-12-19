@@ -115,7 +115,7 @@ export function validateSettings(v: unknown, base: Settings = DEFAULT_SETTINGS):
   return { ...base, ...validateSettingsPartial(v) };
 }
 
-const STOCK_KEYS = ["symbol", "enabled", "high", "low", "volume", "range52", "fast", "averages", "news", "mutedUntilMs", "paused", "notes", "boughtPrice", "wlxOut", "overrides"] as const;
+const STOCK_KEYS = ["symbol", "enabled", "high", "low", "volume", "range52", "fast", "averages", "news", "mutedUntilMs", "paused", "notes", "boughtPrice", "boughtAlert", "wlxOut", "overrides"] as const;
 
 /**
  * Merge a patch onto `existing` (or build new) and validate. `null` clears an
@@ -145,7 +145,7 @@ export function validateStockInput(body: unknown, existing?: StockConfig, opts: 
     else if (body.range52 === true) out.range52 = true;
     else bad("range52", "must be true or false");
   }
-  for (const k of ["averages", "news", "wlxOut"] as const) {
+  for (const k of ["averages", "news", "wlxOut", "boughtAlert"] as const) {
     if (body[k] === undefined) continue;
     if (body[k] === null || body[k] === false) delete out[k];
     else if (body[k] === true) out[k] = true;
@@ -180,14 +180,15 @@ export function validateStockInput(body: unknown, existing?: StockConfig, opts: 
       out.boughtPrice = Math.round(n * 1e4) / 1e4;
     }
   }
+  if (out.boughtPrice === undefined) delete out.boughtAlert; // no price, nothing to watch
   if (body.overrides !== undefined) {
     if (body.overrides === null) delete out.overrides;
     else out.overrides = validateSettingsPartial(body.overrides, "overrides");
   }
   // At least one alert (LOW, HIGH, Volume or one of the "More alerts"). News headlines are information only and do not count. Import may carry older stocks without one (opts.allowNoAlert).
   // A legacy stock that already has none can still change notes/enabled/paused; touching the rules is checked.
-  const has = (c?: StockConfig) => !!(c?.high || c?.low || c?.volume || c?.range52 || c?.fast || c?.averages);
-  const touched = ["high", "low", "volume", "range52", "fast", "averages"].some((k) => body[k] !== undefined);
+  const has = (c?: StockConfig) => !!(c?.high || c?.low || c?.volume || c?.range52 || c?.fast || c?.averages || (c?.boughtAlert && c?.boughtPrice));
+  const touched = ["high", "low", "volume", "range52", "fast", "averages", "boughtAlert"].some((k) => body[k] !== undefined);
   if (!opts.allowNoAlert && !has(out) && (!existing || has(existing) || touched)) {
     throw new ApiError(422, "NO_ALERT", "Set at least one alert: LOW, HIGH, Volume or one of More alerts.");
   }
@@ -236,5 +237,6 @@ export function changedRules(a: StockConfig | undefined, b: StockConfig): RuleKi
   if (!!a?.range52 !== !!b.range52) out.push("HIGH52", "LOW52");
   if (JSON.stringify(a?.fast) !== JSON.stringify(b.fast)) out.push("FAST");
   if (!!a?.averages !== !!b.averages) out.push("MA50", "MA200");
+  if (!!a?.boughtAlert !== !!b.boughtAlert || a?.boughtPrice !== b.boughtPrice) out.push("BOUGHT");
   return out;
 }

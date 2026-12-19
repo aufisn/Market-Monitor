@@ -180,7 +180,7 @@ export const FRESH_LABEL = {
 const ACTIVE = new Set(["TRIGGERED", "REPEATING"]);
 export const isActiveRule = (r) => ACTIVE.has(r.state);
 /** How a rule is named on screen. */
-export const ruleLabel = (r) => ({ HIGH52: "52W HIGH", LOW52: "52W LOW", FAST: "Fast move", MA50: "50-day avg", MA200: "200-day avg" })[r] || r;
+export const ruleLabel = (r) => ({ HIGH52: "52W HIGH", LOW52: "52W LOW", FAST: "Fast move", MA50: "50-day avg", MA200: "200-day avg", BOUGHT: "Bought price" })[r] || r;
 
 const arrowPct = (p) => (p >= 0 ? "▲" : "▼") + Math.abs(p).toFixed(1) + "%";
 /** The one coloured line at the top of a card (design step 7), or null when nothing needs attention.
@@ -193,6 +193,7 @@ export function attentionLine(vm, nowMs) {
     let title;
     if (r.rule === "FAST") title = "Fast move " + (thr > 0 && Number.isFinite(v) ? arrowPct((v / thr - 1) * 100) : "") + (vm.fast ? " within " + vm.fast.minutes + " min" : "");
     else if (r.rule === "MA50" || r.rule === "MA200") title = "Crossed " + (v < thr ? "below" : "above") + " the " + (r.rule === "MA50" ? "50" : "200") + "-day average";
+    else if (r.rule === "BOUGHT") title = "Crossed " + (v < thr ? "below" : "above") + " your bought price $" + money(thr);
     else if (r.rule === "VOLUME") title = "Volume alert";
     else if (r.rule === "HIGH52" || r.rule === "LOW52") title = "New 52-week " + (r.rule === "HIGH52" ? "high" : "low");
     else title = r.rule + " $" + money(thr) + " crossed";
@@ -266,7 +267,16 @@ export function candleModel(days, cur, buy, box = { W: 340, H: 128, x0: 6, x1: 2
  * Today: the average of each member's move against its Prev Close. History: the average daily close-to-close move
  * over the stored official daily bars, chained from 100, plus today's live step at the end.
  */
-export function wlxModel(vms, marketOpen, box = { W: 340, H: 150, x0: 6, x1: 296, y0: 14, y1: 128 }) {
+/** SPY's move for the same session the index shows: live (last vs Prev Close), else the last two official closes. */
+export function spyMove(spy, marketOpen) {
+  if (!spy) return NaN;
+  if (Number.isFinite(spy.last?.p) && spy.prev?.close > 0) return (spy.last.p / spy.prev.close - 1) * 100;
+  if (marketOpen) return NaN;
+  const d = (spy.w52?.days || []).filter((x) => Array.isArray(x) && x[4] > 0);
+  return d.length >= 2 ? (d[d.length - 1][4] / d[d.length - 2][4] - 1) * 100 : NaN;
+}
+/** spy (optional): { days: [[date,o,h,l,c]...], pct } drawn as a grey comparison line, also from 100. */
+export function wlxModel(vms, marketOpen, box = { W: 340, H: 150, x0: 6, x1: 296, y0: 14, y1: 128 }, spy) {
   const all = vms || [];
   const members = all.filter((v) => v.inIndex !== false);
   const left = all.filter((v) => v.inIndex === false).map((v) => v.sym);
@@ -303,9 +313,27 @@ export function wlxModel(vms, marketOpen, box = { W: 340, H: 150, x0: 6, x1: 296
     pts.push({ date: today, v: pts[pts.length - 1].v * (1 + todayPct / 100), live: true });
   }
   const level = pts.length ? pts[pts.length - 1].v : NaN;
+  // SPY on the same dates, from 100 on the first date (left out when it lacks that date)
+  let spyPts = null;
+  if (spy && pts.length >= 2) {
+    const sc = new Map();
+    for (const d of spy.days || []) if (Array.isArray(d) && typeof d[0] === "string" && d[4] > 0) sc.set(d[0], d[4]);
+    const base = sc.get(pts[0].date);
+    if (base) {
+      spyPts = [];
+      for (let i = 0; i < pts.length; i++) {
+        const p = pts[i];
+        if (p.live) { if (Number.isFinite(spy.pct) && spyPts.length) spyPts.push({ i, v: spyPts[spyPts.length - 1].v * (1 + spy.pct / 100) }); }
+        else if (sc.has(p.date)) spyPts.push({ i, v: (100 * sc.get(p.date)) / base });
+      }
+      if (spyPts.length < 2) spyPts = null;
+    }
+  }
+  const spyLevel = spyPts ? spyPts[spyPts.length - 1].v : NaN;
   let chart = null;
   if (pts.length >= 2) {
-    let hi = Math.max(100, ...pts.map((p) => p.v)), lo = Math.min(100, ...pts.map((p) => p.v));
+    const allV = pts.map((p) => p.v).concat(spyPts ? spyPts.map((p) => p.v) : []);
+    let hi = Math.max(100, ...allV), lo = Math.min(100, ...allV);
     if (hi - lo < 1e-9) { hi += 0.5; lo -= 0.5; }
     const pad = (hi - lo) * 0.06; hi += pad; lo -= pad;
     const Y = (p) => box.y0 + ((hi - p) / (hi - lo)) * (box.y1 - box.y0);
@@ -314,9 +342,10 @@ export function wlxModel(vms, marketOpen, box = { W: 340, H: 150, x0: 6, x1: 296
     const xy = pts.map((p, i) => [rr(box.x0 + step * Math.max(0, off + i)), rr(Y(p.v))]);
     const y100 = rr(Y(100));
     const ext = [hi - pad, lo + pad].map((p) => ({ p, y: rr(Y(p)) })).filter((g) => Math.abs(g.y - y100) > 12 && Math.abs(g.y - xy[xy.length - 1][1]) > 14);
-    chart = { path: xy.map((q, i) => (i ? "L" : "M") + q[0] + " " + q[1]).join(" "), end: xy[xy.length - 1], y100, labels: ext, first: pts[0].date || pts[1].date, mid: pts[Math.floor(pts.length / 2)].date, last: pts[pts.length - 1].date, lastLive: !!pts[pts.length - 1].live, up: level >= 100 };
+    const spyPath = spyPts ? spyPts.map((q, k) => (k ? "L" : "M") + rr(box.x0 + step * Math.max(0, off + q.i)) + " " + rr(Y(q.v))).join(" ") : "";
+    chart = { spyPath, path: xy.map((q, i) => (i ? "L" : "M") + q[0] + " " + q[1]).join(" "), end: xy[xy.length - 1], y100, labels: ext, first: pts[0].date || pts[1].date, mid: pts[Math.floor(pts.length / 2)].date, last: pts[pts.length - 1].date, lastLive: !!pts[pts.length - 1].live, up: level >= 100 };
   }
-  return { members: members.length, counted: n, left, rows, todayPct, level, chart, upCount: live.filter((r) => r.pct > 0).length, quietCount: rows.filter((r) => r.quiet).length };
+  return { members: members.length, counted: n, left, rows, todayPct, level, chart, spyPct: spy ? spy.pct : NaN, spyLevel, upCount: live.filter((r) => r.pct > 0).length, quietCount: rows.filter((r) => r.quiet).length };
 }
 /** "Mon 30 Nov" from YYYY-MM-DD. */
 export function dayLabel(d) {
@@ -324,6 +353,16 @@ export function dayLabel(d) {
   if (!m) return String(d || "");
   const t = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
   return DOW[t.getUTCDay()] + " " + t.getUTCDate() + " " + MON[t.getUTCMonth()];
+}
+/** The next cash dividend within 14 days (ex-date on or after `today`), as one plain line, or null. Display only. */
+export function dividendNote(divs, today, last) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(today || "")) return null;
+  const lim = new Date(Date.parse(today + "T12:00:00Z") + 14 * 86400000).toISOString().slice(0, 10);
+  const d = (Array.isArray(divs) ? divs : []).filter((x) => x && x.rate > 0 && x.exDate >= today && x.exDate <= lim).sort((a, b) => (a.exDate < b.exDate ? -1 : 1))[0];
+  if (!d) return null;
+  const amt = "$" + (d.rate >= 1 ? d.rate.toFixed(2) : d.rate.toFixed(4).replace(/0{1,2}$/, "")) + " a share" + (Number.isFinite(last) && last > 0 ? " (" + ((d.rate / last) * 100).toFixed(1) + "%)" : "") + (d.special ? ", special" : "");
+  const isToday = d.exDate === today;
+  return { today: isToday, text: isToday ? "Ex-dividend today: " + amt + ". The price drops by about this, not news." : "Ex-dividend " + dayLabel(d.exDate) + ": " + amt + ". The price drops by about this that day." };
 }
 /** The next split on or after `today` from the market state, or null. */
 export function upcomingSplit(splits, today) {
@@ -416,7 +455,7 @@ export function buildVM(stock, market, rules, settings, nowMs, marketOpen, flags
     sym: stock.symbol, name: typeof stock.name === "string" ? stock.name : "", stock, status, near, inIndex: !stock.wlxOut, days: market?.w52?.days, bought: Number.isFinite(stock.boughtPrice) && stock.boughtPrice > 0 ? stock.boughtPrice : undefined, dayPrices: market?.dayPrices, date: market?.date, sessionDate: flags.lastSession ? market?.date : undefined, muted, paused, pausedAll: !!flags.pausedAll, notes: stock.notes || "",
     last, lastT, ageS, fresh: fr, prev, open: market?.open, dayHigh: market?.dayHigh, dayLow: market?.dayLow, cumVolume: market?.cumVolume,
     high: hi, low: lo, hiP, loP, vol: stock.volume, range52: !!stock.range52, w52: market?.w52,
-    fast: stock.fast, averages: !!stock.averages, news: !!stock.news, split: upcomingSplit(market?.splits, market?.date || ""),
+    fast: stock.fast, averages: !!stock.averages, news: !!stock.news, split: upcomingSplit(market?.splits, market?.date || ""), dividends: market?.dividends,
     splitDone: (() => { const u = upcomingSplit(market?.splits, market?.date || ""); return !!u && (flags.splitDone || []).includes(stock.symbol + ":" + u.exDate); })(), volAvgMultiple: market?.baseline?.multiple, baseline: market?.baseline,
     changeAbs: Number.isFinite(last) && Number.isFinite(prev) ? last - prev : NaN,
     changePct: Number.isFinite(last) && Number.isFinite(prev) && prev !== 0 ? ((last - prev) / prev) * 100 : NaN,
@@ -602,11 +641,13 @@ export function checkStockForm(f) {
   const fastMin = Number(f.fast?.minutes);
   if (fastOn && !(fastPct >= 0.5 && fastPct <= 50)) fail("fast", "Fast move: type a percent between 0.5 and 50.");
   if (fastOn && !FAST_MINUTES.includes(fastMin)) fail("fast", "Fast move: choose 5, 10, 15 or 30 minutes.");
-  if (low.state !== "ok" && high.state !== "ok" && vol.state !== "ok" && !f.range52 && !fastOn && !f.averages) fail("low", "Set at least one alert: LOW, HIGH, Volume or one of More alerts.");
-  // My holding: optional bought price, display only
+  // My holding: optional bought price (chart line; an alert only with its switch on)
   const bText = String(f.bought ?? "").trim().replace(",", ".").replace(/^\$/, "");
   const bought = bText === "" ? null : Number(bText);
   if (bought !== null && !(Number.isFinite(bought) && bought > 0 && bought <= 1e6)) fail("bought", "Bought price: type a price above 0, for example 0.65.");
+  if (f.boughtAlert && bought === null) fail("bought", "Bought price: type your price to get its alert, or turn the alert off.");
+  const boughtAlert = !!f.boughtAlert && bought !== null;
+  if (low.state !== "ok" && high.state !== "ok" && vol.state !== "ok" && !f.range52 && !fastOn && !f.averages && !boughtAlert) fail("low", "Set at least one alert: LOW, HIGH, Volume, one of More alerts or the bought-price alert.");
   if (out.err) return out;
   const th = (r) => (r.state === "ok" ? { mode: r.mode, value: r.value } : null);
   const notes = (f.notes || "").trim();
@@ -621,6 +662,7 @@ export function checkStockForm(f) {
     if (f.news) body.news = true;
     if (notes) body.notes = notes;
     if (bought !== null) body.boughtPrice = bought;
+    if (boughtAlert) body.boughtAlert = true;
     if (f.wlx === false) body.wlxOut = true;
     if (!f.on) body.paused = true;
     out.body = body; out.changed = true;
@@ -639,6 +681,7 @@ export function checkStockForm(f) {
   if (!!f.news !== !!ex.news) body.news = !!f.news;
   if (notes !== (ex.notes || "")) body.notes = notes || null;
   if ((bought ?? null) !== (ex.boughtPrice ?? null)) body.boughtPrice = bought;
+  if (boughtAlert !== !!ex.boughtAlert) body.boughtAlert = boughtAlert;
   if ((f.wlx === false) !== !!ex.wlxOut) body.wlxOut = f.wlx === false;
   if (f.on === !!ex.paused) body.paused = !f.on;
   out.body = body; out.changed = Object.keys(body).length > 0;

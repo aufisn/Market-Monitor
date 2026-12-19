@@ -147,6 +147,29 @@ describe("split warning before the open", () => {
   });
 });
 
+describe("dividends", () => {
+  const t = (hhmm: string) => et(D, hhmm);
+  it("pre-open: one call a day, kept on the stock's market state; a failure is retried", async () => {
+    const r = rigX([{ symbol: "AAA", enabled: true, high: { mode: "dollar", value: 110 } }, { symbol: "BBB", enabled: true, high: { mode: "dollar", value: 110 } }]);
+    let calls = 0, fail = true;
+    let asked: { symbols: string[]; start: string; end: string } | undefined;
+    (r.market as unknown as { dividends: unknown }).dividends = async (symbols: string[], start: string, end: string) => {
+      calls++; asked = { symbols, start, end };
+      if (fail) { fail = false; throw new Error("down"); }
+      return { AAA: [{ exDate: "2026-12-01", rate: 0.5 }, { exDate: "1999-01-01", rate: 1 }] };
+    };
+    await runPreOpen(r.ports, t("07:10"));
+    await runPreOpen(r.ports, t("07:11"));
+    await runPreOpen(r.ports, t("07:12"));
+    expect(calls).toBe(2);
+    expect(asked?.symbols).toEqual(["AAA", "BBB"]);
+    expect(asked?.start).toBe(D);
+    const st = await r.store.getMarketStates(D);
+    expect(st.find((x) => x.symbol === "AAA")?.dividends).toEqual([{ exDate: "2026-12-01", rate: 0.5 }]);
+    expect(st.find((x) => x.symbol === "BBB")?.dividends).toBeUndefined();
+  });
+});
+
 describe("news headlines", () => {
   const h = (id: number, tMs: number, sym = "AAA"): NewsHeadline => ({ id, tMs, headline: `Headline ${id}`, source: "benzinga", symbols: [sym], url: `https://example.com/${id}` });
   it("folds: first headline goes at once, later ones wait for the 15-minute gap and come together", () => {

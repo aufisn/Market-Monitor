@@ -74,6 +74,12 @@ export const fastMovePct = (value: number | undefined, reference: number | undef
  * Which way an average crossing counts today: a stock that closed above its average is watched for a
  * fall below it ("LOW"); one that closed below is watched for a rise above it ("HIGH").
  */
+/** The bought-price alert: which way to watch, from the last session's close (at or above: a fall below; below: a rise above). */
+export function boughtSide(bought: number | undefined, lastClose: number | undefined): "HIGH" | "LOW" | undefined {
+  if (bought === undefined || !(bought > 0) || lastClose === undefined) return undefined;
+  return lastClose >= bought ? "LOW" : "HIGH";
+}
+
 export function averageSide(w: YearRange | undefined, which: "MA50" | "MA200"): { side: "HIGH" | "LOW"; level: number } | undefined {
   const level = which === "MA50" ? w?.ma50 : w?.ma200;
   if (level === undefined || w?.lastClose === undefined) return undefined;

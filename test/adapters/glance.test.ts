@@ -50,6 +50,13 @@ describe("more alerts: fast move, averages, market note", () => {
     expect(r.text).toContain("Crossed below the 200-day avg 236.10");
     expect(widest(r.text)).toBeLessThanOrEqual(38);
   });
+  it("BOUGHT: says which way the bought price was crossed", () => {
+    const ev: OutboundEvent = { type: "FIRST_ALERT", threshold: 240, rule: rs("TSLA", "BOUGHT", { t0Ms: et(D, "10:45"), t0Value: 239.8, thresholdAtT0: 240 }), market: tsla() };
+    const r = renderGlance(ev, ctxAt("10:45"));
+    expect(lines(r)[0]).toBe("🚨 NEW 🏷 <b>TSLA BOUGHT</b> 239.80");
+    expect(r.text).toContain("Crossed below your bought price 240.00");
+    expect(widest(r.text)).toBeLessThanOrEqual(38);
+  });
   it("reminders show a FAST move as a percent, not as a price", () => {
     const r = renderGlance({ type: "REMINDER", backInside: false, market: tsla(), rules: [rs("TSLA", "FAST", { t0Ms: et(D, "10:42"), t0Value: 236.4, thresholdAtT0: 244.7, remindersSent: 1, state: "REPEATING" })] }, ctxAt("10:52"));
     expect(r.text).toContain("TSLA FAST ▼3.4%");

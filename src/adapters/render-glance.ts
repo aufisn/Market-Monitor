@@ -116,6 +116,7 @@ function firstAlert(ev: Extract<OutboundEvent, { type: "FIRST_ALERT" }>, ctx: Gl
     lines.push(...pack([chg ?? "", f.multiple !== undefined ? `IEX vol ${mult1(f.multiple)}` : ""]));
     if (is52(r.rule)) lines.push(w52Line(r.rule, m));
     if (isAvg(r.rule)) lines.push(avgLine(r));
+    if (r.rule === "BOUGHT") lines.push(boughtLine(r));
   }
   lines.push(...marketLine(m));
   lines.push(both(t0));
@@ -148,6 +149,11 @@ const isAvg = (r: RuleKind): boolean => r === "MA50" || r === "MA200";
 function avgLine(r: RuleState): string {
   const below = r.t0Value !== undefined && r.thresholdAtT0 !== undefined && r.t0Value < r.thresholdAtT0;
   return `Crossed ${below ? "below" : "above"} the ${r.rule === "MA50" ? "50" : "200"}-day avg ${num(r.thresholdAtT0)}`;
+}
+/** `Crossed below your bought price 0.6500` */
+function boughtLine(r: RuleState): string {
+  const below = r.t0Value !== undefined && r.thresholdAtT0 !== undefined && r.t0Value < r.thresholdAtT0;
+  return `Crossed ${below ? "below" : "above"} your bought price ${num(r.thresholdAtT0)}`;
 }
 /** `Market: SPY ▼1.6%`, only when the engine attached a market move (at least 1%). */
 const marketLine = (m: MarketState | undefined): string[] => (m?.marketMovePct !== undefined ? [`Market: SPY ${arrowPct(m.marketMovePct)}`] : []);
@@ -582,6 +588,35 @@ function news(ev: Extract<OutboundEvent, { type: "NEWS" }>): Rendered {
   return { text: body(L), silent: true };
 }
 
+// ------------------------------------------------------------ weekly summary
+/** Once after the last session of the week: Σ WLX against SPY, then every stock best week first. Silent. */
+function weekly(ev: Extract<OutboundEvent, { type: "WEEKLY" }>): Rendered[] {
+  const w = ev.week;
+  const head = [`📅 <b>WEEK ENDED</b> · ${shortDate(w.date)}`];
+  head.push(...pack([w.wlxPct !== undefined ? `Σ WLX ${arrowPct(w.wlxPct)}` : "", w.spyPct !== undefined ? `S&P 500 ${arrowPct(w.spyPct)}` : ""]));
+  if (w.wlxPct !== undefined && w.spyPct !== undefined) {
+    const d = w.wlxPct - w.spyPct;
+    head.push(Math.abs(d) < 0.05 ? "Your list moved with the market" : `Your list is ${d > 0 ? "ahead of" : "behind"} the market`);
+  }
+  const known = w.stocks.filter((s) => s.pct !== undefined);
+  const alerts = w.stocks.reduce((n, s) => n + s.alerts, 0);
+  head.push(...pack([`${known.filter((s) => s.pct! > 0).length} up`, `${known.filter((s) => s.pct! < 0).length} down`, `${alerts} alert${alerts === 1 ? "" : "s"} this week`]));
+  const rows = w.stocks.map((s) => pack([`<b>${e(s.symbol)}</b> ${num(s.close)} ${s.pct !== undefined ? arrowPct(s.pct) : "n/a"}`, s.alerts ? `🔔${s.alerts}` : "", s.wlxOut ? "not in Σ" : ""]).join("\n"));
+  const foot = [...(w.from ? [`From the ${shortDate(w.from)} close`] : []), "Official prices (all US exchanges)"].join("\n");
+  // Greedy split under the Telegram limit (a long list); the head goes on the first part, the footer on the last.
+  const parts: string[][] = [[]];
+  let size = head.join("\n").length + foot.length + 20;
+  for (const r of rows) {
+    if (size + r.length + 1 > TG_LIMIT && (parts[parts.length - 1] as string[]).length) { parts.push([]); size = foot.length + 40; }
+    (parts[parts.length - 1] as string[]).push(r);
+    size += r.length + 1;
+  }
+  return parts.map((p, i) => ({
+    text: [...(i === 0 ? [head.join("\n")] : [`📅 <b>WEEK ENDED</b> (${i + 1}/${parts.length})`]), p.join("\n"), ...(i === parts.length - 1 ? [foot] : [])].join("\n\n"),
+    silent: true,
+  }));
+}
+
 // ------------------------------------------------------------ entry points
 /** All messages for one event (only the briefing can be more than one). */
 export function renderGlanceAll(ev: OutboundEvent, ctx: GlanceCtx): Rendered[] {
@@ -599,6 +634,7 @@ export function renderGlanceAll(ev: OutboundEvent, ctx: GlanceCtx): Rendered[] {
     case "SPLIT": return [renderSplit(ev, ctx.nowMs)];
     case "SPLIT_APPLIED": return [splitApplied(ev)];
     case "NEWS": return [news(ev)];
+    case "WEEKLY": return weekly(ev);
   }
 }
 

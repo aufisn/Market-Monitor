@@ -347,6 +347,10 @@ input[readonly] { background: var(--surface2); border-style: dashed; color: var(
 .wlxsvg .base { stroke: var(--muted); stroke-dasharray: 4 4; stroke-width: 1; }
 .wlxsvg .ax { fill: var(--muted); font-size: 10px; }
 .wlxsvg .ln { fill: none; stroke-width: 2; stroke-linejoin: round; } .wlxsvg .ln.up { stroke: var(--ok); } .wlxsvg .ln.down { stroke: var(--bad); }
+.wlxsvg .spy { fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-linejoin: round; opacity: .8; }
+.wlxc .vsl { margin: .2rem 0 .4rem; } .wlxc .vsl .up { color: var(--ok); font-weight: 700; } .wlxc .vsl .down { color: var(--bad); font-weight: 700; }
+.wlxc .lgd .k { display: inline-block; width: 1rem; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: .35rem; } .wlxc .lgd .k.wl.up { background: var(--ok); } .wlxc .lgd .k.wl.down { background: var(--bad); } .wlxc .lgd .k.sp { background: var(--muted); margin-left: .8rem; }
+.divn { margin: .3rem 0; color: var(--muted); } .divn.today { color: var(--text); font-weight: 600; }
 .wlxsvg .pt.up { fill: var(--ok); } .wlxsvg .pt.down { fill: var(--bad); }
 .wlxsvg .lv { font-size: 11px; font-weight: 700; } .wlxsvg .lv.up { fill: var(--ok); } .wlxsvg .lv.down { fill: var(--bad); }
 .wlxt { width: 100%; border-collapse: collapse; font-size: .9rem; margin: .25rem 0 .5rem; }

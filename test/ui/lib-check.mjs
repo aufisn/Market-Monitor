@@ -128,4 +128,27 @@ console.log("candles ok");
   const ed = { ...base, editing: true, existing: { symbol: "XLE", volume: { mode: "multiple", value: 2 } } };
   assert.deepEqual(L.checkStockForm({ ...ed, wlx: false }).body, { wlxOut: true });
   assert.deepEqual(L.checkStockForm({ ...ed, existing: { ...ed.existing, wlxOut: true }, wlx: true }).body, { wlxOut: false }); }
+// SPY comparison line and the bought-price alert switch
+{ const d = (c1, c2, c3) => [["2026-11-20", 1, 1, 1, c1], ["2026-11-23", 1, 1, 1, c2], ["2026-11-24", 1, 1, 1, c3]];
+  const vms = [{ sym: "A", inIndex: true, changePct: 2, date: "2026-11-25", days: d(10, 11, 11), fresh: "fresh", ageS: 10 }];
+  const m = L.wlxModel(vms, true, undefined, { days: d(400, 404, 402), pct: 1 });
+  assert.ok(m.chart.spyPath.startsWith("M") && m.chart.spyPath.split("L").length === 4, "SPY: 3 daily points and the live one");
+  assert.ok(Math.abs(m.spyLevel - 100.5 * 1.01) < 1e-9); assert.equal(m.spyPct, 1);
+  assert.equal(L.wlxModel(vms, true, undefined, { days: [["2026-11-23", 1, 1, 1, 404]], pct: 1 }).chart.spyPath, "", "no SPY line without the first date");
+  assert.ok(Math.abs(L.spyMove({ last: { p: 101 }, prev: { close: 100 } }, true) - 1) < 1e-9);
+  assert.ok(Number.isNaN(L.spyMove({ w52: { days: d(1, 2, 3) } }, true)));
+  assert.ok(Math.abs(L.spyMove({ w52: { days: d(1, 2, 3) } }, false) - 50) < 1e-9);
+  const base = { editing: false, symbol: "BATL", on: true, low: { mode: "dollar", text: "" }, high: { mode: "dollar", text: "" }, vol: { mode: "multiple", text: "" } };
+  assert.deepEqual(L.checkStockForm({ ...base, bought: "0.65", boughtAlert: true }).body, { symbol: "BATL", boughtPrice: 0.65, boughtAlert: true });
+  assert.match(L.checkStockForm({ ...base, bought: "", boughtAlert: true }).err, /bought price|Bought price/);
+  assert.match(L.checkStockForm({ ...base, bought: "0.65", boughtAlert: false }).err, /at least one alert/);
+  const ed = { ...base, editing: true, existing: { symbol: "BATL", boughtPrice: 0.65, high: { mode: "dollar", value: 1 } }, high: { mode: "dollar", text: "1" } };
+  assert.deepEqual(L.checkStockForm({ ...ed, bought: "0.65", boughtAlert: true }).body, { boughtAlert: true });
+  assert.equal(L.attentionLine({ active: [{ rule: "BOUGHT", t0Ms: 1, t0Value: 0.6, thresholdAtT0: 0.65 }] }).title, "Crossed below your bought price $0.6500"); }
+{ const dv = [{ exDate: "2026-12-22", rate: 0.25 }, { exDate: "2027-03-22", rate: 0.25 }];
+  assert.equal(L.dividendNote(dv, "2026-12-21", 50).text, "Ex-dividend Tue 22 Dec: $0.25 a share (0.5%). The price drops by about this that day.");
+  assert.equal(L.dividendNote(dv, "2026-12-22", 50).today, true);
+  assert.equal(L.dividendNote(dv, "2026-12-01", 50), null, "more than 14 days ahead");
+  assert.equal(L.dividendNote([{ exDate: "2026-12-22", rate: 0.2575 }], "2026-12-21").text.startsWith("Ex-dividend Tue 22 Dec: $0.2575 a share."), true); }
+console.log("spy+bought+dividend ok");
 console.log("wlx ok");
