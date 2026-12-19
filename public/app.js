@@ -622,7 +622,7 @@ function watchlistTab(root) {
   const empty = h("div", { class: "panel empty", hidden: true }, h("p", { text: "No stocks yet. Add one to start watching it." }));
   const say = h("p", { class: "sr", "aria-live": "polite" });
   const wlxSep = h("span", { class: "wlxsep", "aria-hidden": "true" });
-  const wlxBtn = h("button", { type: "button", class: "chipb wlx", "data-fk": "wlx", onclick: () => showWlx() }, h("span", { text: "\u03a3 WLX" }), h("small", { class: "num" }));
+  const wlxBtn = h("button", { type: "button", class: "chipb wlx", "data-fk": "wlx", onclick: () => showWlx() }, h("span", { text: "\u03a3 WLX" }));
   const wlxBox = h("div", { class: "stage wlxstage", hidden: true });
   const wlxPin = h("span", { class: "wlxpin" }, wlxSep, wlxBtn); // stays at the right edge while the strip scrolls
   put(root, h("div", { class: "toolbar" }, addBtn, ackAll, more, info), noteMarket, noteOff, banners, empty, strip, stage, wlxBox, say);
@@ -673,9 +673,10 @@ function watchlistTab(root) {
     });
     if (strip.lastElementChild !== wlxPin) strip.append(wlxPin);
     const m = L.wlxModel([...byS.values()], marketNow().open), open = marketNow().open;
-    wlxBtn.querySelector("small").textContent = Number.isFinite(m.todayPct) ? " " + L.signed(m.todayPct) + "%" : "";
     wlxBtn.classList.toggle("on", st.wlx);
-    wlxBtn.classList.toggle("up", open && m.todayPct > 0); wlxBtn.classList.toggle("down", open && m.todayPct < 0);
+    const wStall = open && (!(m.counted > 0) || m.quietCount >= m.counted); // every counted stock quiet: grey, like a stalled stock
+    wlxBtn.classList.toggle("stalled", wStall);
+    wlxBtn.classList.toggle("up", open && !wStall && m.todayPct > 0); wlxBtn.classList.toggle("down", open && !wStall && m.todayPct < 0);
     if (st.wlx) wlxBtn.setAttribute("aria-current", "true"); else wlxBtn.removeAttribute("aria-current");
     wlxBtn.setAttribute("aria-label", "WLX, my index" + (Number.isFinite(m.todayPct) ? ", " + L.signed(m.todayPct) + "% " + (open ? "today" : "last session") : ""));
     return m;
