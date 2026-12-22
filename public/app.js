@@ -391,7 +391,7 @@ function candleChart(v) {
   }
   svg.append(el("text", { x: m.candles[0].x - 3, y: 125, class: "ax" }, short(m.first)),
     el("text", { x: (6 + x1) / 2 - 12, y: 125, class: "ax" }, short(m.mid)),
-    el("text", { x: x1 - 26, y: 125, class: "ax" }, m.lastLive ? "Today" : short(m.candles[m.candles.length - 1].date)));
+    el("text", { x: x1 - 26, y: 125, class: "ax" }, m.lastLive && marketNow().open ? "Today" : short(m.candles[m.candles.length - 1].date)));
   if (m.buyY !== null) {
     svg.append(el("line", { x1: 6, x2: x1, y1: m.buyY, y2: m.buyY, class: "buy" }));
     const g = el("g", { class: "buyl" });
@@ -399,7 +399,7 @@ function candleChart(v) {
     svg.append(g);
   }
   return h("div", { class: "dm cdl" },
-    h("div", { class: "cdlh" }, h("b", { text: "Last " + m.n + " trading days" }), h("span", { class: "sm", text: m.lastLive ? "today live" : "official daily prices" })),
+    h("div", { class: "cdlh" }, h("b", { text: "Last " + m.n + " trading days" }), h("span", { class: "sm", text: !m.lastLive ? "official daily prices" : marketNow().open ? "today live" : "to " + L.dayLabel(m.candles[m.candles.length - 1].date) })),
     svg,
     h("div", { class: "cdlk", "aria-hidden": "true" }, h("span", {}, h("i", { class: "k up" }), "Up day"), h("span", {}, h("i", { class: "k dn" }), "Down day"),
       v.bought ? h("span", {}, h("i", { class: "k by" }), "Bought $" + L.money(v.bought)) : null));
@@ -585,8 +585,8 @@ function wlxEl(m, open) {
       '<path d="' + c.path + '" class="ln ' + (c.up ? "up" : "down") + '"/>' +
       '<circle cx="' + c.end[0] + '" cy="' + c.end[1] + '" r="3.5" class="pt ' + (c.up ? "up" : "down") + '"/>' +
       '<text x="' + Math.min(c.end[0], 290) + '" y="' + Math.max(10, c.end[1] - 7) + '" text-anchor="end" class="lv ' + (c.up ? "up" : "down") + '">' + m.level.toFixed(2) + "</text>" +
-      xl(c.first, 6, "start") + xl(c.mid, 151, "middle") + xl(c.lastLive ? "today" : c.last, 296, "end");
-    chart = h("div", { class: "cdl" }, h("div", { class: "cdlh" }, h("b", { text: "Last 30 trading days" }), h("span", { class: "sm", text: c.lastLive ? "today live" : "" })), svg,
+      xl(c.first, 6, "start") + xl(c.mid, 151, "middle") + xl(c.lastLive && open ? "today" : c.last, 296, "end");
+    chart = h("div", { class: "cdl" }, h("div", { class: "cdlh" }, h("b", { text: "Last 30 trading days" }), h("span", { class: "sm", text: c.lastLive && open ? "today live" : "to " + L.dayLabel(c.last) })), svg,
       c.spyPath ? h("p", { class: "sm dm lgd" }, h("i", { class: "k wl " + (c.up ? "up" : "down") }), "WLX " + m.level.toFixed(2) + "   ", h("i", { class: "k sp" }), "S&P 500 (SPY) " + (Number.isFinite(m.spyLevel) ? m.spyLevel.toFixed(2) : "")) : null);
   }
   const maxAbs = Math.max(0.01, ...m.rows.map((r) => (Number.isFinite(r.share) ? Math.abs(r.share) : 0)));
@@ -594,8 +594,8 @@ function wlxEl(m, open) {
     h("td", { class: "sy" }, r.sym, r.quiet ? h("span", { class: "q", title: "No IEX trade for over 5 minutes", text: " \u25cc" }) : null),
     h("td", { class: "num r " + cls(r.pct), text: r.split ? "split day" : pct(r.pct) }),
     h("td", { class: "bar" }, Number.isFinite(r.share) ? (() => { const b = h("span", { class: "b " + cls(r.pct) }); b.style.width = Math.round((Math.abs(r.share) / maxAbs) * 100) + "%"; return b; })() : null),
-    h("td", { class: "num r " + cls(r.share), text: Number.isFinite(r.share) ? (r.share >= 0 ? "+" : "") + r.share.toFixed(2) : "\u2014" })));
-  rows.push(h("tr", { class: "tot" }, h("td", { text: "WLX" }), h("td", { class: "num r " + cls(m.todayPct), text: pct(m.todayPct) }), h("td", {}), h("td", { class: "num r " + cls(m.todayPct), text: Number.isFinite(m.todayPct) ? (m.todayPct >= 0 ? "+" : "") + m.todayPct.toFixed(2) : "\u2014" })));
+    h("td", { class: "num r " + cls(r.share), text: pct(r.share) })));
+  rows.push(h("tr", { class: "tot" }, h("td", { text: "WLX" }), h("td", { class: "num r " + cls(m.todayPct), text: pct(m.todayPct) }), h("td", {}), h("td", { class: "num r " + cls(m.todayPct), text: pct(m.todayPct) })));
   return h("article", { class: "card cd wlxc", "aria-label": "WLX, Watchlist Index" }, ...head, sub, vs, chart,
     h("div", { class: "cdlh" }, h("b", { text: open ? "Today, stock by stock" : "Last session, stock by stock" }), h("span", { class: "sm", text: "share of the move" })),
     h("table", { class: "wlxt" }, h("tbody", {}, rows)),
@@ -792,7 +792,7 @@ function watchlistTab(root) {
     for (const sym of [...recs.keys()]) if (!byS.has(sym)) { recs.get(sym).el.remove(); recs.delete(sym); }
     for (const sym of st.order) {
       const v = byS.get(sym);
-      const sig = S.wide + JSON.stringify(v, (k, x) => (k === "ageS" ? undefined : x));
+      const sig = S.wide + JSON.stringify(v, (k, x) => (k === "ageS" ? undefined : x)) + marketNow().open;
       const old = recs.get(sym);
       if (old && old.sig === sig) continue;
       const fk = old && old.el.contains(document.activeElement) ? document.activeElement.dataset.fk : null;

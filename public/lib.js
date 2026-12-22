@@ -337,12 +337,13 @@ export function wlxModel(vms, marketOpen, box = { W: 340, H: 150, x0: 6, x1: 296
     if (hi - lo < 1e-9) { hi += 0.5; lo -= 0.5; }
     const pad = (hi - lo) * 0.06; hi += pad; lo -= pad;
     const Y = (p) => box.y0 + ((hi - p) / (hi - lo)) * (box.y1 - box.y0);
-    const step = (box.x1 - box.x0) / 29, off = 30 - pts.length;
+    // 30 stored days plus the current session make 31 points: widen the scale, never stack two points
+    const step = (box.x1 - box.x0) / Math.max(29, pts.length - 1), off = Math.max(0, 30 - pts.length);
     const rr = (x) => Math.round(x * 10) / 10;
-    const xy = pts.map((p, i) => [rr(box.x0 + step * Math.max(0, off + i)), rr(Y(p.v))]);
+    const xy = pts.map((p, i) => [rr(box.x0 + step * (off + i)), rr(Y(p.v))]);
     const y100 = rr(Y(100));
     const ext = [hi - pad, lo + pad].map((p) => ({ p, y: rr(Y(p)) })).filter((g) => Math.abs(g.y - y100) > 12 && Math.abs(g.y - xy[xy.length - 1][1]) > 14);
-    const spyPath = spyPts ? spyPts.map((q, k) => (k ? "L" : "M") + rr(box.x0 + step * Math.max(0, off + q.i)) + " " + rr(Y(q.v))).join(" ") : "";
+    const spyPath = spyPts ? spyPts.map((q, k) => (k ? "L" : "M") + rr(box.x0 + step * (off + q.i)) + " " + rr(Y(q.v))).join(" ") : "";
     chart = { spyPath, path: xy.map((q, i) => (i ? "L" : "M") + q[0] + " " + q[1]).join(" "), end: xy[xy.length - 1], y100, labels: ext, first: pts[0].date || pts[1].date, mid: pts[Math.floor(pts.length / 2)].date, last: pts[pts.length - 1].date, lastLive: !!pts[pts.length - 1].live, up: level >= 100 };
   }
   return { members: members.length, counted: n, left, rows, todayPct, level, chart, spyPct: spy ? spy.pct : NaN, spyLevel, upCount: live.filter((r) => r.pct > 0).length, quietCount: rows.filter((r) => r.quiet).length };

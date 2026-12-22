@@ -150,5 +150,10 @@ console.log("candles ok");
   assert.equal(L.dividendNote(dv, "2026-12-22", 50).today, true);
   assert.equal(L.dividendNote(dv, "2026-12-01", 50), null, "more than 14 days ahead");
   assert.equal(L.dividendNote([{ exDate: "2026-12-22", rate: 0.2575 }], "2026-12-21").text.startsWith("Ex-dividend Tue 22 Dec: $0.2575 a share."), true); }
+{ // 30 stored days + the current session = 31 points, each at its own x, both lines ending together
+  const ds = Array.from({ length: 30 }, (_, i) => [new Date(Date.UTC(2026, 9, 1 + i)).toISOString().slice(0, 10), 1, 1, 1, 100 + i]);
+  const m = L.wlxModel([{ sym: "A", inIndex: true, changePct: 1, date: "2026-11-02", days: ds, fresh: "fresh", ageS: 1 }], true, undefined, { days: ds, pct: 1 });
+  const xs = (p) => p.split(/[ML]/).filter(Boolean).map((q) => Number(q.split(" ")[0]));
+  for (const p of [m.chart.path, m.chart.spyPath]) { const x = xs(p); assert.equal(x.length, 31); assert.equal(new Set(x).size, 31, "no stacked points"); assert.equal(x[0], 6); assert.equal(x[30], 296); } }
 console.log("spy+bought+dividend ok");
 console.log("wlx ok");
