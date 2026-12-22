@@ -557,7 +557,7 @@ function wlxEl(m, open) {
   const pct = (x) => (Number.isFinite(x) ? L.signed(x) + "%" : "\u2014");
   const cls = (x) => (Number.isFinite(x) ? (x > 0 ? "up" : x < 0 ? "down" : "") : "");
   // Same two top lines as a stock card: symbol + name, then the level with its change and a status chip on the right.
-  const pts = Number.isFinite(m.level) && Number.isFinite(m.todayPct) ? m.level - m.level / (1 + m.todayPct / 100) : NaN;
+  const pts = m.todayPts, ptsText = (x) => (Number.isFinite(x) ? L.signed(x, 2) : "\u2014");
   const known = m.rows.filter((r) => Number.isFinite(r.pct));
   const head = [
     h("div", { class: "ctop" }, h("h3", { text: "\u03a3 WLX" }), h("span", { class: "cnm", text: "Watchlist Index" })),
@@ -594,12 +594,12 @@ function wlxEl(m, open) {
     h("td", { class: "sy" }, r.sym, r.quiet ? h("span", { class: "q", title: "No IEX trade for over 5 minutes", text: " \u25cc" }) : null),
     h("td", { class: "num r " + cls(r.pct), text: r.split ? "split day" : pct(r.pct) }),
     h("td", { class: "bar" }, Number.isFinite(r.share) ? (() => { const b = h("span", { class: "b " + cls(r.pct) }); b.style.width = Math.round((Math.abs(r.share) / maxAbs) * 100) + "%"; return b; })() : null),
-    h("td", { class: "num r " + cls(r.share), text: pct(r.share) })));
-  rows.push(h("tr", { class: "tot" }, h("td", { text: "WLX" }), h("td", { class: "num r " + cls(m.todayPct), text: pct(m.todayPct) }), h("td", {}), h("td", { class: "num r " + cls(m.todayPct), text: pct(m.todayPct) })));
+    h("td", { class: "num r " + cls(r.share), text: ptsText(r.points) })));
+  rows.push(h("tr", { class: "tot" }, h("td", { text: "WLX" }), h("td", { class: "num r " + cls(m.todayPct), text: pct(m.todayPct) }), h("td", {}), h("td", { class: "num r " + cls(m.todayPct), text: ptsText(pts) })));
   return h("article", { class: "card cd wlxc", "aria-label": "WLX, Watchlist Index" }, ...head, sub, vs, chart,
-    h("div", { class: "cdlh" }, h("b", { text: open ? "Today, stock by stock" : "Last session, stock by stock" }), h("span", { class: "sm", text: "share of the move" })),
+    h("div", { class: "cdlh" }, h("b", { text: open ? "Today, stock by stock" : "Last session, stock by stock" }), h("span", { class: "sm", text: "index points" })),
     h("table", { class: "wlxt" }, h("tbody", {}, rows)),
-    h("p", { class: "sm dm", text: "Each counted stock is an equal share." + (m.quietCount ? " \u25cc = no IEX trade for over 5 min; its last trade is used." : "") + " Display only: no amounts, no profit or loss. Choose which stocks count in each stock's Edit screen." }));
+    h("p", { class: "sm dm", text: "Each counted stock is an equal share. Index points: how much each stock moved WLX." + (m.quietCount ? " \u25cc = no IEX trade for over 5 min; its last trade is used." : "") + " Display only: no amounts, no profit or loss. Choose which stocks count in each stock's Edit screen." }));
 }
 
 async function toggleAlerts(sym) {

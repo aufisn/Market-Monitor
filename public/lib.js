@@ -313,6 +313,9 @@ export function wlxModel(vms, marketOpen, box = { W: 340, H: 150, x0: 6, x1: 296
     pts.push({ date: today, v: pts[pts.length - 1].v * (1 + todayPct / 100), live: true });
   }
   const level = pts.length ? pts[pts.length - 1].v : NaN;
+  // The same move in index points: level now minus level before the move; each stock's part adds up to it.
+  const before = level / (1 + todayPct / 100), todayPts = level - before;
+  for (const r of rows) r.points = (r.share / 100) * before;
   // SPY on the same dates, from 100 on the first date (left out when it lacks that date)
   let spyPts = null;
   if (spy && pts.length >= 2) {
@@ -346,7 +349,7 @@ export function wlxModel(vms, marketOpen, box = { W: 340, H: 150, x0: 6, x1: 296
     const spyPath = spyPts ? spyPts.map((q, k) => (k ? "L" : "M") + rr(box.x0 + step * (off + q.i)) + " " + rr(Y(q.v))).join(" ") : "";
     chart = { spyPath, path: xy.map((q, i) => (i ? "L" : "M") + q[0] + " " + q[1]).join(" "), end: xy[xy.length - 1], y100, labels: ext, first: pts[0].date || pts[1].date, mid: pts[Math.floor(pts.length / 2)].date, last: pts[pts.length - 1].date, lastLive: !!pts[pts.length - 1].live, up: level >= 100 };
   }
-  return { members: members.length, counted: n, left, rows, todayPct, level, chart, spyPct: spy ? spy.pct : NaN, spyLevel, upCount: live.filter((r) => r.pct > 0).length, quietCount: rows.filter((r) => r.quiet).length };
+  return { members: members.length, counted: n, left, rows, todayPct, todayPts, level, chart, spyPct: spy ? spy.pct : NaN, spyLevel, upCount: live.filter((r) => r.pct > 0).length, quietCount: rows.filter((r) => r.quiet).length };
 }
 /** "Mon 30 Nov" from YYYY-MM-DD. */
 export function dayLabel(d) {

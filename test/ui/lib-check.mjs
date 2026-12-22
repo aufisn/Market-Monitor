@@ -118,6 +118,8 @@ console.log("candles ok");
   assert.deepEqual(m.rows.map((r) => [r.sym, r.share]), [["A", 1], ["B", -0.5]]);
   // 100 -> avg(+10%, 0%) = 105 -> avg(0%, -10%) = 99.75 -> today +0.5% = 100.24875
   assert.ok(Math.abs(m.level - 100.24875) < 1e-9); assert.ok(m.chart.lastLive); assert.equal(m.chart.first, "2026-11-20");
+  assert.ok(Math.abs(m.todayPts - (100.24875 - 99.75)) < 1e-9, "points = level now minus level before");
+  assert.ok(Math.abs(m.rows.reduce((a, r) => a + r.points, 0) - m.todayPts) < 1e-9, "the stocks' points add up to the total");
   const pre = L.wlxModel(vms.map((v) => ({ ...v, date: "2026-11-24" })), false);
   assert.ok(Math.abs(pre.level - 99.75) < 1e-9, "no live step when the last session is already a daily bar"); assert.equal(pre.chart.lastLive, false); assert.equal(pre.quietCount, 0);
   const sp = L.wlxModel([{ ...vms[0], split: { exDate: "2026-11-25" } }, vms[1]], true);
